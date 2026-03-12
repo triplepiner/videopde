@@ -6,7 +6,7 @@ use_wandb: false
 
 data:
   spatial_dim: 2
-  grid_resolution: [128, 128]
+  grid_resolution: [64, 64]
   time_steps: 200
   dt: 0.01
   reynolds_number: 100.0
@@ -26,28 +26,31 @@ reconstruction:
   lambda_reg: 0.01
 
 extraction:
-  method: gaussian_derivative
-  kernel_size: 5
-  sigma: 1.0
+  grid_resolution: [64, 64]
+  delta_t_frames: 1
+  kernel_bandwidth: 0.02
+  min_weight: 0.000001
+  chunk_size: 8192
 
 denoiser:
-  base_channels: 64
-  num_levels: 4
+  base_channels: 16
+  num_levels: 3
   learning_rate: 0.0001
   num_epochs: 100
+  noise_levels: [0.05, 0.1, 0.15, 0.2]
   lambda_recon: 1.0
-  lambda_div: 0.1
+  lambda_div: 0.001
   lambda_temporal: 0.05
-  lambda_smooth: 0.01
+  lambda_smooth: 0.00001
 
 discovery:
   library_order: 2
   derivative_order: 2
   include_nonlinear: true
-  threshold: 0.1
+  threshold: 0.005
   max_iter: 50
-  alpha: 0.05
-  normalize_columns: true
+  alpha: 0.000001
+  normalize_columns: false
   num_subsamples: 10000
 
 validation:

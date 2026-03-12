@@ -1,121 +1,592 @@
 """Candidate function library builder for SINDy regression.
 
-Constructs a library matrix Theta(U) where each column is a candidate
-term evaluated on the data. Candidates include:
-- Polynomial terms: u, v, u^2, uv, v^2, ...
-- Derivative terms: u_x, u_y, u_xx, u_xy, u_yy, ...
-- Nonlinear terms: u*u_x, v*u_y, u*u_xx, ...
+Constructs the library matrix Θ(u*) where each column is a candidate
+PDE term evaluated on the spatiotemporal grid. The library is fully
+dimension-agnostic: spatial_dim is auto-detected from the data shape.
 
-The library is dimension-agnostic: for spatial_dim=2 we have (u, v)
-and (x, y) derivatives; for spatial_dim=3 we add w and z derivatives.
+Two modes:
+    build()           — velocity form: targets ∂u_i/∂t. The full NS
+                        momentum equation includes -∇p which is NOT in
+                        the library, so velocity-form SINDy cannot
+                        recover clean NS from velocity data alone.
+
+    build_vorticity() — vorticity form: targets ∂ω/∂t.  The 2D NS
+                        vorticity equation ∂ω/∂t = -(u·∇)ω + ν∇²ω
+                        has no pressure term, making it the standard
+                        choice for SINDy-based NS discovery.
+
+For velocity form (2D, poly_degree=2, deriv_order=2, advection=True):
+    18 terms: 1 + [u,v] + [u²,uv,v²] + 4 first derivs + 4 second
+    derivs + 2 mixed derivs + 2 advection.
+
+For vorticity form (2D, poly_degree=2, deriv_order=2, advection=True):
+    10 terms: 1 + [ω] + [ω²] + [∂ω/∂x, ∂ω/∂y] + [∂²ω/∂x², ∂²ω/∂y²]
+    + [∂²ω/∂x∂y] + [u·∂ω/∂x, v·∂ω/∂y] + [(u·∇)ω]
+
+The theta matrix is (M, K) where M = prod(spatial) * T_inner and
+K = number of library terms.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from itertools import combinations_with_replacement
+from typing import Sequence
 
-import torch
+import numpy as np
 
-if TYPE_CHECKING:
-    from videopde.config import DiscoveryConfig, DataConfig
+from videopde.utils.derivatives import FiniteDifferenceOperators
+
+# Axis name labels for readable feature names
+_AXIS_NAMES = ["x", "y", "z"]
+_COMP_NAMES = ["u", "v", "w"]
 
 
 class CandidateLibrary:
-    """Builds the SINDy candidate function library.
+    """Builds the SINDy candidate function library Θ(u*).
 
-    Given velocity field data U (T, *spatial, D) and its spatial/temporal
-    derivatives, constructs Theta(U) matrix of shape (M, L) where
-    M = number of spatiotemporal sample points and L = number of candidates.
+    Args:
+        poly_degree: Maximum polynomial degree for velocity terms.
+        deriv_order: Maximum spatial derivative order.
+        include_advection: Include advection terms (u·∇)u_i.
+        spatial_dim: Spatial dimensionality. If None, auto-detected
+            from velocity data shape at build time.
     """
 
-    def __init__(self, data_config: DataConfig, discovery_config: DiscoveryConfig) -> None:
-        self.spatial_dim = data_config.spatial_dim
-        self.library_order = discovery_config.library_order
-        self.derivative_order = discovery_config.derivative_order
-        self.include_nonlinear = discovery_config.include_nonlinear
-
-        self.candidate_names: list[str] = []
-        """Human-readable names for each library column (e.g., 'u*u_x', 'v_yy')."""
-
-    def _build_polynomial_terms(
+    def __init__(
         self,
-        velocity: torch.Tensor,
-    ) -> list[tuple[str, torch.Tensor]]:
-        """Generate polynomial terms up to library_order.
+        poly_degree: int = 2,
+        deriv_order: int = 2,
+        include_advection: bool = True,
+        spatial_dim: int | None = None,
+    ) -> None:
+        self.poly_degree = poly_degree
+        self.deriv_order = deriv_order
+        self.include_advection = include_advection
+        self._spatial_dim = spatial_dim
 
-        For 2D with order=2: [1, u, v, u^2, u*v, v^2]
-
-        Args:
-            velocity: (M, D) velocity at sample points.
-
-        Returns:
-            List of (name, column_tensor) pairs.
-        """
-        # TODO: Enumerate all monomials of degree <= library_order
-        #   in D velocity components.
-        #   Use itertools.combinations_with_replacement for multi-indices.
-        raise NotImplementedError
-
-    def _build_derivative_terms(
-        self,
-        derivatives: dict[str, torch.Tensor],
-    ) -> list[tuple[str, torch.Tensor]]:
-        """Generate pure derivative terms up to derivative_order.
-
-        For 2D with order=2: [u_x, u_y, v_x, v_y, u_xx, u_xy, u_yy, v_xx, v_xy, v_yy]
-
-        Args:
-            derivatives: Dict mapping names like 'u_x', 'u_xx' to (M,) tensors.
-
-        Returns:
-            List of (name, column_tensor) pairs.
-        """
-        # TODO: Collect all derivative terms from the provided dict,
-        #   filtering to those within derivative_order.
-        raise NotImplementedError
-
-    def _build_nonlinear_terms(
-        self,
-        velocity: torch.Tensor,
-        derivatives: dict[str, torch.Tensor],
-    ) -> list[tuple[str, torch.Tensor]]:
-        """Generate nonlinear terms: products of velocity and derivatives.
-
-        Examples: u*u_x, v*u_y, u*v_x, v*v_y (advection terms)
-
-        Args:
-            velocity: (M, D) velocity at sample points.
-            derivatives: Dict of derivative tensors.
-
-        Returns:
-            List of (name, column_tensor) pairs.
-        """
-        # TODO: Generate cross-products between velocity components
-        #   and first-order derivative terms.
-        #   For Navier-Stokes, the key terms are:
-        #       u * du/dx, v * du/dy  (for the u-momentum equation)
-        #       u * dv/dx, v * dv/dy  (for the v-momentum equation)
-        raise NotImplementedError
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
 
     def build(
         self,
-        velocity: torch.Tensor,
-        derivatives: dict[str, torch.Tensor],
-    ) -> tuple[torch.Tensor, list[str]]:
-        """Build the full candidate library matrix.
+        velocity_dict: dict[str, np.ndarray],
+        grid_spacings: Sequence[float],
+        fd_operators: FiniteDifferenceOperators | None = None,
+    ) -> tuple[np.ndarray, np.ndarray, list[str]]:
+        """Build the full candidate library from velocity data.
 
         Args:
-            velocity: (M, D) velocity at sample points.
-            derivatives: Dict mapping derivative names to (M,) tensors.
+            velocity_dict: Must contain 'velocity' with shape
+                (*spatial_dims, T, D).
+            grid_spacings: Grid spacing per spatial dimension, e.g.
+                (dx, dy) for 2D.
+            fd_operators: Pre-built FD operators. Created from
+                grid_spacings if None.
 
         Returns:
-            Theta: (M, L) library matrix.
-            names: List of L candidate names.
+            theta: (M, K) library matrix.
+            dudt:  (M, D) time derivative targets.
+            feature_names: List of K human-readable term names.
         """
-        # TODO: Concatenate polynomial, derivative, and nonlinear terms:
-        #   1. terms = _build_polynomial_terms(velocity)
-        #   2. terms += _build_derivative_terms(derivatives)
-        #   3. if include_nonlinear: terms += _build_nonlinear_terms(velocity, derivatives)
-        #   4. Stack columns into Theta matrix
-        #   5. Store names in self.candidate_names
-        raise NotImplementedError
+        velocity = velocity_dict["velocity"]  # (*spatial, T, D)
+        D = velocity.shape[-1]
+        spatial_dim = len(grid_spacings)
+        self._spatial_dim = spatial_dim
+        spatial_shape = velocity.shape[:spatial_dim]
+        T = velocity.shape[spatial_dim]  # time axis
+
+        if fd_operators is None:
+            fd_operators = FiniteDifferenceOperators(*grid_spacings)
+
+        dt = velocity_dict.get("dt", 1.0)
+
+        # ----------------------------------------------------------
+        # 1. Compute ∂u/∂t via central differences (T shrinks by 2)
+        # ----------------------------------------------------------
+        # velocity shape: (*spatial, T, D)
+        time_axis = spatial_dim  # axis index of T
+        dudt_full = (
+            np.take(velocity, range(2, T), axis=time_axis)
+            - np.take(velocity, range(0, T - 2), axis=time_axis)
+        ) / (2.0 * dt)
+        # dudt_full: (*spatial, T-2, D)
+        T_inner = T - 2
+
+        # Interior velocity (matching the T-2 interior time points)
+        vel_inner = np.take(velocity, range(1, T - 1), axis=time_axis)
+        # vel_inner: (*spatial, T_inner, D)
+
+        # ----------------------------------------------------------
+        # 2. Extract per-component fields: (*spatial, T_inner) each
+        # ----------------------------------------------------------
+        comp_fields: list[np.ndarray] = []
+        for d in range(D):
+            comp_fields.append(vel_inner[..., d])  # (*spatial, T_inner)
+
+        # ----------------------------------------------------------
+        # 3. Compute spatial derivatives on interior time points
+        #    FD operators act on leading spatial axes (0..spatial_dim-1).
+        #    Fields are (*spatial, T_inner) — spatial dims first, good.
+        # ----------------------------------------------------------
+        derivs = self._compute_derivatives(comp_fields, fd_operators)
+
+        # ----------------------------------------------------------
+        # 4. Flatten spatial + time → M samples
+        # ----------------------------------------------------------
+        M = int(np.prod(spatial_shape)) * T_inner
+
+        # Flat velocity components: (M,) each
+        flat_comps = [c.reshape(M) for c in comp_fields]
+
+        # Flat derivatives: same keys, (M,) values
+        flat_derivs: dict[str, np.ndarray] = {
+            k: v.reshape(M) for k, v in derivs.items()
+        }
+
+        # Flat dudt: (M, D)
+        dudt = dudt_full.reshape(M, D)
+
+        # ----------------------------------------------------------
+        # 5. Build library columns
+        # ----------------------------------------------------------
+        columns: list[tuple[str, np.ndarray]] = []
+
+        # (a) Polynomial terms
+        columns.extend(self._polynomial_terms(flat_comps, D))
+
+        # (b) Pure derivative terms
+        columns.extend(self._derivative_terms(flat_derivs))
+
+        # (c) Advection terms (u·∇)u_i
+        if self.include_advection:
+            columns.extend(
+                self._advection_terms(flat_comps, flat_derivs, D)
+            )
+
+        feature_names = [name for name, _ in columns]
+        theta = np.column_stack([col for _, col in columns])  # (M, K)
+
+        return theta, dudt, feature_names
+
+    # ------------------------------------------------------------------
+    # Term builders
+    # ------------------------------------------------------------------
+
+    def _polynomial_terms(
+        self, flat_comps: list[np.ndarray], D: int
+    ) -> list[tuple[str, np.ndarray]]:
+        """Polynomial terms up to poly_degree in velocity components.
+
+        Degree 0: [1]
+        Degree 1: [u, v, ...]
+        Degree 2: [u², uv, v², ...]
+        """
+        M = flat_comps[0].shape[0]
+        terms: list[tuple[str, np.ndarray]] = []
+
+        names = _COMP_NAMES[:D]
+
+        for degree in range(0, self.poly_degree + 1):
+            if degree == 0:
+                terms.append(("1", np.ones(M)))
+                continue
+            # All monomials of exactly this degree in D variables
+            for combo in combinations_with_replacement(range(D), degree):
+                col = np.ones(M)
+                name_parts: list[str] = []
+                for idx in combo:
+                    col = col * flat_comps[idx]
+                    name_parts.append(names[idx])
+                # Format: u^2, u*v, etc.
+                name = _format_monomial(name_parts)
+                terms.append((name, col))
+
+        return terms
+
+    def _compute_derivatives(
+        self,
+        comp_fields: list[np.ndarray],
+        fd_ops: FiniteDifferenceOperators,
+    ) -> dict[str, np.ndarray]:
+        """Compute all spatial derivatives up to deriv_order.
+
+        Returns dict mapping e.g. 'du/dx', 'd2u/dx2', 'd2u/dxdy'
+        to (*spatial, T_inner) arrays.
+        """
+        D = len(comp_fields)
+        sd = fd_ops.ndim
+        derivs: dict[str, np.ndarray] = {}
+
+        comp_names = _COMP_NAMES[:D]
+        axis_names = _AXIS_NAMES[:sd]
+
+        # First-order derivatives
+        if self.deriv_order >= 1:
+            for d_idx, cname in enumerate(comp_names):
+                for ax, aname in enumerate(axis_names):
+                    key = f"d{cname}/d{aname}"
+                    derivs[key] = fd_ops.partial(comp_fields[d_idx], ax, order=1)
+
+        # Second-order pure derivatives
+        if self.deriv_order >= 2:
+            for d_idx, cname in enumerate(comp_names):
+                for ax, aname in enumerate(axis_names):
+                    key = f"d2{cname}/d{aname}2"
+                    derivs[key] = fd_ops.partial(comp_fields[d_idx], ax, order=2)
+
+            # Mixed second derivatives: d²f/dx_i dx_j for i < j
+            for d_idx, cname in enumerate(comp_names):
+                for i in range(sd):
+                    for j in range(i + 1, sd):
+                        aname_i = axis_names[i]
+                        aname_j = axis_names[j]
+                        key = f"d2{cname}/d{aname_i}d{aname_j}"
+                        # Apply ∂/∂x_j to ∂f/∂x_i
+                        first = fd_ops.partial(comp_fields[d_idx], i, order=1)
+                        derivs[key] = fd_ops.partial(first, j, order=1)
+
+        return derivs
+
+    def _derivative_terms(
+        self, flat_derivs: dict[str, np.ndarray]
+    ) -> list[tuple[str, np.ndarray]]:
+        """Collect derivative columns in a consistent order."""
+        terms: list[tuple[str, np.ndarray]] = []
+        for key in sorted(flat_derivs.keys(), key=_deriv_sort_key):
+            terms.append((key, flat_derivs[key]))
+        return terms
+
+    def _advection_terms(
+        self,
+        flat_comps: list[np.ndarray],
+        flat_derivs: dict[str, np.ndarray],
+        D: int,
+    ) -> list[tuple[str, np.ndarray]]:
+        """Advection terms (u·∇)u_i for each velocity component.
+
+        For 2D: (u·∇)u = u·∂u/∂x + v·∂u/∂y
+                (u·∇)v = u·∂v/∂x + v·∂v/∂y
+        """
+        sd = self._spatial_dim
+        comp_names = _COMP_NAMES[:D]
+        axis_names = _AXIS_NAMES[:sd]
+        terms: list[tuple[str, np.ndarray]] = []
+
+        for target_idx, target_name in enumerate(comp_names):
+            # Sum over j: u_j * d(target)/d(x_j)
+            advection = np.zeros_like(flat_comps[0])
+            name_parts = []
+            for j in range(sd):
+                deriv_key = f"d{target_name}/d{axis_names[j]}"
+                if deriv_key in flat_derivs:
+                    advection = advection + flat_comps[j] * flat_derivs[deriv_key]
+                    name_parts.append(
+                        f"{comp_names[j]}*d{target_name}/d{axis_names[j]}"
+                    )
+            name = "(u.grad)" + target_name
+            terms.append((name, advection))
+
+        return terms
+
+    # ------------------------------------------------------------------
+    # Vorticity-form library (pressure-free)
+    # ------------------------------------------------------------------
+
+    def build_vorticity(
+        self,
+        velocity_dict: dict[str, np.ndarray],
+        grid_spacings: Sequence[float],
+        fd_operators: FiniteDifferenceOperators | None = None,
+    ) -> tuple[np.ndarray, np.ndarray, list[str]]:
+        """Build candidate library for the vorticity equation.
+
+        Targets ∂ω/∂t.  For 2D incompressible NS the vorticity equation
+        is ∂ω/∂t = -(u·∇)ω + ν∇²ω — no pressure gradient, so SINDy
+        can recover the full equation from data.
+
+        Requires velocity_dict to contain:
+            'velocity': (*spatial, T, D) — velocity field
+        Optionally:
+            'omega': (*spatial, T)      — vorticity (computed from
+                                           velocity via curl if absent)
+            'dt': float                 — time step
+
+        Args:
+            velocity_dict: Data dict (see above).
+            grid_spacings: (dx, dy) spatial grid spacings.
+            fd_operators: Pre-built FD ops (created if None).
+
+        Returns:
+            theta:   (M, K) library matrix.
+            domegadt: (M, 1) time derivative of vorticity.
+            feature_names: K term names.
+        """
+        velocity = velocity_dict["velocity"]  # (*spatial, T, D)
+        spatial_dim = len(grid_spacings)
+        self._spatial_dim = spatial_dim
+        spatial_shape = velocity.shape[:spatial_dim]
+        T = velocity.shape[spatial_dim]
+        D = velocity.shape[-1]
+
+        if fd_operators is None:
+            fd_operators = FiniteDifferenceOperators(*grid_spacings)
+
+        dt = velocity_dict.get("dt", 1.0)
+
+        # --- Vorticity: compute from velocity if not provided ---
+        if "omega" in velocity_dict:
+            omega_full = velocity_dict["omega"]  # (*spatial, T)
+        else:
+            # ω = ∂v/∂x - ∂u/∂y  (2D)
+            # For each time step, compute curl
+            omega_full = np.zeros((*spatial_shape, T))
+            for t_idx in range(T):
+                u_t = velocity[..., t_idx, 0]  # (*spatial)
+                v_t = velocity[..., t_idx, 1]  # (*spatial)
+                omega_full[..., t_idx] = (
+                    fd_operators.partial(v_t, 0, order=1)
+                    - fd_operators.partial(u_t, 1, order=1)
+                )
+
+        # --- Time derivative via central differences ---
+        time_axis = spatial_dim
+        domegadt_full = (
+            np.take(omega_full, range(2, T), axis=time_axis)
+            - np.take(omega_full, range(0, T - 2), axis=time_axis)
+        ) / (2.0 * dt)
+        T_inner = T - 2
+
+        # Interior fields at matching time points
+        omega_inner = np.take(omega_full, range(1, T - 1), axis=time_axis)
+        vel_inner = np.take(velocity, range(1, T - 1), axis=time_axis)
+
+        # Velocity components: (*spatial, T_inner) each
+        comp_fields = [vel_inner[..., d] for d in range(D)]
+
+        # --- Spatial derivatives of omega ---
+        axis_names = _AXIS_NAMES[:spatial_dim]
+        comp_names = _COMP_NAMES[:D]
+        omega_derivs: dict[str, np.ndarray] = {}
+
+        if self.deriv_order >= 1:
+            for ax, aname in enumerate(axis_names):
+                omega_derivs[f"domega/d{aname}"] = fd_operators.partial(
+                    omega_inner, ax, order=1
+                )
+
+        if self.deriv_order >= 2:
+            for ax, aname in enumerate(axis_names):
+                omega_derivs[f"d2omega/d{aname}2"] = fd_operators.partial(
+                    omega_inner, ax, order=2
+                )
+            # Mixed
+            for i in range(spatial_dim):
+                for j in range(i + 1, spatial_dim):
+                    key = f"d2omega/d{axis_names[i]}d{axis_names[j]}"
+                    first = fd_operators.partial(omega_inner, i, order=1)
+                    omega_derivs[key] = fd_operators.partial(first, j, order=1)
+
+        # --- Flatten to (M,) ---
+        M = int(np.prod(spatial_shape)) * T_inner
+        flat_omega = omega_inner.reshape(M)
+        flat_comps = [c.reshape(M) for c in comp_fields]
+        flat_omega_derivs = {k: v.reshape(M) for k, v in omega_derivs.items()}
+        domegadt = domegadt_full.reshape(M, 1)
+
+        # --- Build columns ---
+        columns: list[tuple[str, np.ndarray]] = []
+
+        # Constant
+        columns.append(("1", np.ones(M)))
+
+        # Polynomial in omega
+        if self.poly_degree >= 1:
+            columns.append(("omega", flat_omega))
+        if self.poly_degree >= 2:
+            columns.append(("omega^2", flat_omega**2))
+
+        # Derivatives of omega
+        for key in sorted(flat_omega_derivs.keys(), key=_deriv_sort_key_omega):
+            columns.append((key, flat_omega_derivs[key]))
+
+        # Advection-related terms.
+        # Include EITHER individual cross terms OR the combined advection
+        # to avoid exact collinearity ((u·∇)ω ≡ u·∂ω/∂x + v·∂ω/∂y).
+        if self.include_advection:
+            # Individual velocity × ω-gradient terms: u_j * ∂ω/∂x_j
+            for j in range(spatial_dim):
+                dkey = f"domega/d{axis_names[j]}"
+                if dkey in flat_omega_derivs:
+                    name = f"{comp_names[j]}*domega/d{axis_names[j]}"
+                    columns.append(
+                        (name, flat_comps[j] * flat_omega_derivs[dkey])
+                    )
+
+        feature_names = [name for name, _ in columns]
+        theta = np.column_stack([col for _, col in columns])
+
+        return theta, domegadt, feature_names
+
+    # ------------------------------------------------------------------
+    # Library introspection
+    # ------------------------------------------------------------------
+
+    def describe(self, feature_names: list[str]) -> str:
+        """Return a human-readable summary of library contents."""
+        lines = [f"Candidate library ({len(feature_names)} terms):"]
+        for i, name in enumerate(feature_names):
+            lines.append(f"  [{i:2d}] {name}")
+        return "\n".join(lines)
+
+
+# ======================================================================
+# Ground-truth helper
+# ======================================================================
+
+
+def get_navier_stokes_ground_truth(
+    spatial_dim: int,
+    Re: float,
+    feature_names: list[str],
+) -> tuple[dict[str, float], np.ndarray]:
+    """Return ground-truth active terms and coefficients for incompressible NS.
+
+    For 2D NS:
+        ∂u/∂t = -(u·∇)u + ν∇²u
+        ∂v/∂t = -(u·∇)v + ν∇²v
+
+    Active terms per component:
+        advection: coefficient -1
+        Laplacian (∂²/∂x² + ∂²/∂y²): coefficient ν = 1/Re each
+
+    Args:
+        spatial_dim: 2 or 3.
+        Re: Reynolds number.
+        feature_names: Library feature names from CandidateLibrary.build().
+
+    Returns:
+        gt_terms: Dict mapping equation label to dict of
+            {feature_name: coefficient}. Keys are 'du/dt', 'dv/dt'
+            (and 'dw/dt' for 3D).
+        gt_coefficients: (D, K) array of ground-truth coefficients
+            aligned with feature_names.
+    """
+    nu = 1.0 / Re
+    D = spatial_dim
+    K = len(feature_names)
+    comp_names = _COMP_NAMES[:D]
+    axis_names = _AXIS_NAMES[:D]
+
+    gt_terms: dict[str, dict[str, float]] = {}
+    gt_coefficients = np.zeros((D, K))
+
+    for d_idx, cname in enumerate(comp_names):
+        eq_label = f"d{cname}/dt"
+        terms: dict[str, float] = {}
+
+        # Advection: coefficient -1
+        advection_name = f"(u.grad){cname}"
+        terms[advection_name] = -1.0
+
+        # Laplacian terms: ν for each ∂²/∂x_i²
+        for aname in axis_names:
+            lap_name = f"d2{cname}/d{aname}2"
+            terms[lap_name] = nu
+
+        gt_terms[eq_label] = terms
+
+        # Fill coefficient array
+        for fname, coeff in terms.items():
+            if fname in feature_names:
+                gt_coefficients[d_idx, feature_names.index(fname)] = coeff
+
+    return gt_terms, gt_coefficients
+
+
+# ======================================================================
+# Formatting utilities
+# ======================================================================
+
+
+def _format_monomial(parts: list[str]) -> str:
+    """Format a monomial from a list of factor names.
+
+    ['u'] → 'u'
+    ['u', 'u'] → 'u^2'
+    ['u', 'v'] → 'u*v'
+    ['u', 'u', 'v'] → 'u^2*v'
+    """
+    from collections import Counter
+
+    counts = Counter(parts)
+    factors = []
+    for name in sorted(counts.keys()):
+        exp = counts[name]
+        if exp == 1:
+            factors.append(name)
+        else:
+            factors.append(f"{name}^{exp}")
+    return "*".join(factors)
+
+
+def get_vorticity_ns_ground_truth(
+    spatial_dim: int,
+    Re: float,
+    feature_names: list[str],
+) -> tuple[dict[str, dict[str, float]], np.ndarray]:
+    """Ground-truth for the NS *vorticity* equation.
+
+    ∂ω/∂t = -(u·∇)ω + ν∇²ω
+
+    Active terms:
+        (u.grad)omega  — coefficient -1
+        d2omega/dx2    — coefficient ν = 1/Re
+        d2omega/dy2    — coefficient ν = 1/Re
+        (d2omega/dz2   — coefficient ν, for 3D)
+
+    Args:
+        spatial_dim: 2 or 3.
+        Re: Reynolds number.
+        feature_names: From build_vorticity().
+
+    Returns:
+        gt_terms:  {'domega/dt': {term: coeff, ...}}
+        gt_coefficients: (1, K) array.
+    """
+    nu = 1.0 / Re
+    K = len(feature_names)
+    axis_names = _AXIS_NAMES[:spatial_dim]
+
+    terms: dict[str, float] = {}
+    comp_names = _COMP_NAMES[:spatial_dim]
+    # Individual advection components: u*∂ω/∂x = -1, v*∂ω/∂y = -1
+    for j, (cname, aname) in enumerate(zip(comp_names, axis_names)):
+        terms[f"{cname}*domega/d{aname}"] = -1.0
+    # Laplacian: ν for each ∂²ω/∂x_i²
+    for aname in axis_names:
+        terms[f"d2omega/d{aname}2"] = nu
+
+    gt_coefficients = np.zeros((1, K))
+    for fname, coeff in terms.items():
+        if fname in feature_names:
+            gt_coefficients[0, feature_names.index(fname)] = coeff
+
+    return {"domega/dt": terms}, gt_coefficients
+
+
+def _deriv_sort_key(name: str) -> tuple[int, int, str]:
+    """Sort derivatives by order (1st before 2nd), then by component, then axis."""
+    if name.startswith("d2"):
+        order = 2
+    else:
+        order = 1
+    comp_idx = _COMP_NAMES.index(name[name.index("/") - 1]) if "/" in name else 0
+    return (order, comp_idx, name)
+
+
+def _deriv_sort_key_omega(name: str) -> tuple[int, str]:
+    """Sort omega derivatives by order then axis."""
+    if name.startswith("d2"):
+        return (2, name)
+    return (1, name)

@@ -1,0 +1,74 @@
+{
+  "sindy": [
+    {
+      "f1": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "n_active": 4,
+      "n_spurious": 0,
+      "max_coeff_error": 0.03348518901733939,
+      "r_squared": 0.9998256266294162,
+      "equation": "domega/dt = +0.0103*d2omega/dx2 +0.0103*d2omega/dy2 -1.0123*u*domega/dx -1.0118*v*domega/dy",
+      "coefficients": {
+        "d2omega/dx2": 0.010253407832091558,
+        "d2omega/dy2": 0.010334851890173394,
+        "u*domega/dx": -1.012273080748663,
+        "v*domega/dy": -1.0117813757924201
+      },
+      "variant": "stlsq/clean"
+    },
+    {
+      "f1": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "n_active": 4,
+      "n_spurious": 0,
+      "max_coeff_error": 0.03348518901733939,
+      "r_squared": 0.9998256266294162,
+      "equation": "domega/dt = +0.0103*d2omega/dx2 +0.0103*d2omega/dy2 -1.0123*u*domega/dx -1.0118*v*domega/dy",
+      "coefficients": {
+        "d2omega/dx2": 0.010253407832091558,
+        "d2omega/dy2": 0.010334851890173394,
+        "u*domega/dx": -1.012273080748663,
+        "v*domega/dy": -1.0117813757924201
+      },
+      "variant": "ensemble/clean"
+    },
+    {
+      "f1": 0.888888888888889,
+      "precision": 0.8,
+      "recall": 1.0,
+      "n_active": 5,
+      "n_spurious": 1,
+      "max_coeff_error": 0.06854331800525293,
+      "r_squared": 0.9451601707536804,
+      "equation": "domega/dt = -0.0085*domega/dy +0.0093*d2omega/dx2 +0.0107*d2omega/dy2 -0.9470*u*domega/dx -0.9458*v*domega/dy",
+      "coefficients": {
+        "domega/dy": -0.008522348211187572,
+        "d2omega/dx2": 0.009322053412806298,
+        "d2omega/dy2": 0.01068543318005253,
+        "u*domega/dx": -0.946950939943664,
+        "v*domega/dy": -0.9458186464196568
+      },
+      "variant": "stlsq/10% noise"
+    },
+    {
+      "f1": 0.888888888888889,
+      "precision": 0.8,
+      "recall": 1.0,
+      "n_active": 5,
+      "n_spurious": 1,
+      "max_coeff_error": 0.06854331800525293,
+      "r_squared": 0.9451601707536804,
+      "equation": "domega/dt = -0.0085*domega/dy +0.0093*d2omega/dx2 +0.0107*d2omega/dy2 -0.9470*u*domega/dx -0.9458*v*domega/dy",
+      "coefficients": {
+        "domega/dy": -0.008522348211187572,
+        "d2omega/dx2": 0.009322053412806298,
+        "d2omega/dy2": 0.01068543318005253,
+        "u*domega/dx": -0.946950939943664,
+        "v*domega/dy": -0.9458186464196568
+      },
+      "variant": "ensemble/10% noise"
+    }
+  ]
+}

@@ -1,136 +1,249 @@
-"""Finite-difference derivative computation for gridded fields.
+"""Finite-difference derivative operators for gridded fields.
 
-Computes spatial and temporal derivatives of velocity fields using
-finite differences. Supports:
-- Central differences (interior points)
-- One-sided differences (boundaries) or periodic wrapping
-- First and second order spatial derivatives
-- First order temporal derivatives
+Provides two parallel implementations with identical interfaces:
+    FiniteDifferenceOperators  — numpy, for offline analysis and SINDy.
+    TorchFiniteDifferenceOperators — torch, for differentiable losses (denoiser).
 
-Dimension-agnostic: works for 2D and 3D fields.
+Both use 2nd-order central differences with periodic boundary conditions
+(np.roll / torch.roll). The ``axis`` parameter always refers to spatial
+axes, not time or batch dimensions. Fields are assumed to have spatial
+dimensions first: (*spatial, ...) where trailing dims are time, batch,
+channels, etc.
+
+Supported operations:
+    gradient(field, axis)         — ∂f/∂x_axis
+    laplacian(field)              — ∇²f
+    divergence(*components)       — ∇·u
+    curl(*components)             — ω (scalar in 2D, vector in 3D)
+    partial(field, axis, order)   — general derivative, order 1 or 2
 """
 
 from __future__ import annotations
 
+import numpy as np
 import torch
 
 
-def first_derivative(
-    field: torch.Tensor,
-    dx: float,
-    dim: int,
-    periodic: bool = True,
-) -> torch.Tensor:
-    """First spatial derivative via central finite differences.
-
-    df/dx ≈ (f[i+1] - f[i-1]) / (2 * dx)
-
-    Args:
-        field: (..., *spatial) tensor. Derivative is taken along spatial dim.
-        dx: Grid spacing in the specified dimension.
-        dim: Spatial dimension index (0-indexed within spatial dims).
-        periodic: Use periodic boundary conditions.
-
-    Returns:
-        Same shape as field, containing df/dx.
-    """
-    # TODO: Implement central differences:
-    #   Use torch.roll for periodic BC, or one-sided differences at boundaries.
-    #   df = (torch.roll(field, -1, dim) - torch.roll(field, 1, dim)) / (2 * dx)
-    raise NotImplementedError
+# ======================================================================
+# Numpy implementation
+# ======================================================================
 
 
-def second_derivative(
-    field: torch.Tensor,
-    dx: float,
-    dim: int,
-    periodic: bool = True,
-) -> torch.Tensor:
-    """Second spatial derivative via central finite differences.
+class FiniteDifferenceOperators:
+    """Finite-difference operators on regular grids using numpy.
 
-    d²f/dx² ≈ (f[i+1] - 2*f[i] + f[i-1]) / dx²
+    Constructor auto-detects spatial dimensionality from the number of
+    grid spacings provided.
 
     Args:
-        field: (..., *spatial) tensor.
-        dx: Grid spacing.
-        dim: Spatial dimension index.
-        periodic: Use periodic boundary conditions.
-
-    Returns:
-        Same shape as field, containing d²f/dx².
+        *spacings: Grid spacings (dx,) for 1D, (dx, dy) for 2D,
+            (dx, dy, dz) for 3D.
     """
-    # TODO: d2f = (torch.roll(field, -1, dim) - 2*field + torch.roll(field, 1, dim)) / dx**2
-    raise NotImplementedError
+
+    def __init__(self, *spacings: float) -> None:
+        if len(spacings) == 0:
+            raise ValueError("At least one grid spacing is required.")
+        self.spacings = spacings
+        self.ndim = len(spacings)
+
+    def partial(self, field: np.ndarray, axis: int, order: int = 1) -> np.ndarray:
+        """Compute spatial derivative of given order along one axis.
+
+        Uses 2nd-order accurate central differences with periodic BCs.
+
+        Args:
+            field: (*spatial, ...) array. Spatial dims come first.
+            axis: Spatial axis (0-indexed, must be < self.ndim).
+            order: Derivative order, 1 or 2.
+
+        Returns:
+            Same shape as field.
+        """
+        if axis < 0 or axis >= self.ndim:
+            raise ValueError(f"axis {axis} out of range for {self.ndim}D operator.")
+
+        dx = self.spacings[axis]
+
+        if order == 1:
+            return (
+                np.roll(field, -1, axis=axis) - np.roll(field, 1, axis=axis)
+            ) / (2.0 * dx)
+        elif order == 2:
+            return (
+                np.roll(field, -1, axis=axis)
+                - 2.0 * field
+                + np.roll(field, 1, axis=axis)
+            ) / (dx * dx)
+        else:
+            raise ValueError(f"Only order 1 and 2 are supported, got {order}.")
+
+    def gradient(self, field: np.ndarray, axis: int) -> np.ndarray:
+        """First spatial derivative ∂f/∂x_axis.
+
+        Alias for ``partial(field, axis, order=1)``.
+        """
+        return self.partial(field, axis, order=1)
+
+    def laplacian(self, field: np.ndarray) -> np.ndarray:
+        """Laplacian ∇²f = Σ_i ∂²f/∂x_i².
+
+        Sums second derivatives along all spatial axes.
+
+        Args:
+            field: (*spatial, ...) array.
+
+        Returns:
+            Same shape as field.
+        """
+        result = np.zeros_like(field)
+        for i in range(self.ndim):
+            result += self.partial(field, i, order=2)
+        return result
+
+    def divergence(self, *components: np.ndarray) -> np.ndarray:
+        """Divergence ∇·u = ∂u₁/∂x₁ + ∂u₂/∂x₂ [+ ∂u₃/∂x₃].
+
+        Args:
+            *components: One (*spatial, ...) array per spatial dimension,
+                representing the velocity component along that axis.
+
+        Returns:
+            (*spatial, ...) divergence field.
+        """
+        if len(components) != self.ndim:
+            raise ValueError(
+                f"Expected {self.ndim} components, got {len(components)}."
+            )
+        result = np.zeros_like(components[0])
+        for i, comp in enumerate(components):
+            result += self.gradient(comp, i)
+        return result
+
+    def curl(self, *components: np.ndarray) -> np.ndarray | tuple[np.ndarray, ...]:
+        """Curl (vorticity).
+
+        In 2D: scalar ω = ∂v/∂x - ∂u/∂y.
+        In 3D: vector (∂w/∂y - ∂v/∂z, ∂u/∂z - ∂w/∂x, ∂v/∂x - ∂u/∂y).
+
+        Args:
+            *components: Velocity components (u, v) for 2D or (u, v, w) for 3D.
+
+        Returns:
+            2D: scalar vorticity array (*spatial, ...).
+            3D: tuple of 3 arrays (omega_x, omega_y, omega_z).
+        """
+        if self.ndim == 2:
+            if len(components) != 2:
+                raise ValueError("2D curl requires exactly 2 components (u, v).")
+            u, v = components
+            # ω = ∂v/∂x - ∂u/∂y
+            return self.gradient(v, 0) - self.gradient(u, 1)
+
+        elif self.ndim == 3:
+            if len(components) != 3:
+                raise ValueError("3D curl requires exactly 3 components (u, v, w).")
+            u, v, w = components
+            omega_x = self.gradient(w, 1) - self.gradient(v, 2)  # ∂w/∂y - ∂v/∂z
+            omega_y = self.gradient(u, 2) - self.gradient(w, 0)  # ∂u/∂z - ∂w/∂x
+            omega_z = self.gradient(v, 0) - self.gradient(u, 1)  # ∂v/∂x - ∂u/∂y
+            return (omega_x, omega_y, omega_z)
+
+        else:
+            raise ValueError(f"Curl is only defined for 2D and 3D, got {self.ndim}D.")
 
 
-def laplacian(
-    field: torch.Tensor,
-    dx: tuple[float, ...],
-    periodic: bool = True,
-) -> torch.Tensor:
-    """Laplacian: sum of second derivatives across all spatial dimensions.
+# ======================================================================
+# Torch implementation (differentiable, for denoiser losses)
+# ======================================================================
 
-    ∇²f = d²f/dx² + d²f/dy² [+ d²f/dz²]
+
+class TorchFiniteDifferenceOperators:
+    """Finite-difference operators on regular grids using torch.
+
+    Identical interface to FiniteDifferenceOperators but uses torch.roll,
+    making all operations differentiable for use in loss functions.
 
     Args:
-        field: (..., *spatial) tensor.
-        dx: Grid spacing per spatial dimension.
-        periodic: Use periodic boundary conditions.
-
-    Returns:
-        Same shape as field, containing ∇²f.
+        *spacings: Grid spacings (dx, dy) or (dx, dy, dz).
     """
-    # TODO: Sum second_derivative over each spatial dimension
-    raise NotImplementedError
 
+    def __init__(self, *spacings: float) -> None:
+        if len(spacings) == 0:
+            raise ValueError("At least one grid spacing is required.")
+        self.spacings = spacings
+        self.ndim = len(spacings)
 
-def temporal_derivative(
-    field_sequence: torch.Tensor,
-    dt: float,
-) -> torch.Tensor:
-    """First temporal derivative via central finite differences.
+    def partial(
+        self, field: torch.Tensor, axis: int, order: int = 1
+    ) -> torch.Tensor:
+        """Spatial derivative along one axis (periodic BCs, central differences).
 
-    df/dt ≈ (f[t+1] - f[t-1]) / (2 * dt) for interior frames.
-    Uses forward/backward differences at endpoints.
+        Args:
+            field: (*spatial, ...) tensor.
+            axis: Spatial axis index (< self.ndim).
+            order: 1 or 2.
 
-    Args:
-        field_sequence: (T, *spatial) tensor with T time frames.
-        dt: Time step between frames.
+        Returns:
+            Same shape as field.
+        """
+        if axis < 0 or axis >= self.ndim:
+            raise ValueError(f"axis {axis} out of range for {self.ndim}D operator.")
 
-    Returns:
-        (T, *spatial) temporal derivative (forward/backward at boundaries).
-    """
-    # TODO: Implement temporal derivative:
-    #   Interior: central differences
-    #   t=0: forward difference (f[1] - f[0]) / dt
-    #   t=T-1: backward difference (f[T-1] - f[T-2]) / dt
-    raise NotImplementedError
+        dx = self.spacings[axis]
 
+        if order == 1:
+            return (
+                torch.roll(field, -1, dims=axis) - torch.roll(field, 1, dims=axis)
+            ) / (2.0 * dx)
+        elif order == 2:
+            return (
+                torch.roll(field, -1, dims=axis)
+                - 2.0 * field
+                + torch.roll(field, 1, dims=axis)
+            ) / (dx * dx)
+        else:
+            raise ValueError(f"Only order 1 and 2 are supported, got {order}.")
 
-def compute_all_derivatives(
-    velocity: torch.Tensor,
-    dx: tuple[float, ...],
-    dt: float,
-    spatial_dim: int = 2,
-    max_order: int = 2,
-) -> dict[str, torch.Tensor]:
-    """Compute all spatial and temporal derivatives needed for SINDy.
+    def gradient(self, field: torch.Tensor, axis: int) -> torch.Tensor:
+        """First spatial derivative ∂f/∂x_axis."""
+        return self.partial(field, axis, order=1)
 
-    Args:
-        velocity: (T, *spatial, D) velocity field sequence.
-        dx: Grid spacing per spatial dimension.
-        dt: Temporal spacing.
-        spatial_dim: Number of spatial dimensions.
-        max_order: Maximum derivative order.
+    def laplacian(self, field: torch.Tensor) -> torch.Tensor:
+        """Laplacian ∇²f = Σ_i ∂²f/∂x_i²."""
+        result = torch.zeros_like(field)
+        for i in range(self.ndim):
+            result = result + self.partial(field, i, order=2)
+        return result
 
-    Returns:
-        Dict mapping names to (T, *spatial) tensors:
-        For 2D: {'u_x', 'u_y', 'v_x', 'v_y', 'u_xx', 'u_xy', 'u_yy',
-                  'v_xx', 'v_xy', 'v_yy', 'u_t', 'v_t'}
-    """
-    # TODO: Implement systematic derivative computation:
-    #   component_names = ['u', 'v'] for 2D, ['u', 'v', 'w'] for 3D
-    #   dim_names = ['x', 'y'] for 2D, ['x', 'y', 'z'] for 3D
-    #   For each component, compute all derivatives up to max_order
-    #   Name convention: 'u_xy' means d²u/(dx dy)
-    raise NotImplementedError
+    def divergence(self, *components: torch.Tensor) -> torch.Tensor:
+        """Divergence ∇·u = ∂u₁/∂x₁ + ∂u₂/∂x₂ [+ ∂u₃/∂x₃]."""
+        if len(components) != self.ndim:
+            raise ValueError(
+                f"Expected {self.ndim} components, got {len(components)}."
+            )
+        result = torch.zeros_like(components[0])
+        for i, comp in enumerate(components):
+            result = result + self.gradient(comp, i)
+        return result
+
+    def curl(
+        self, *components: torch.Tensor
+    ) -> torch.Tensor | tuple[torch.Tensor, ...]:
+        """Curl (vorticity). 2D → scalar, 3D → tuple of 3 tensors."""
+        if self.ndim == 2:
+            if len(components) != 2:
+                raise ValueError("2D curl requires exactly 2 components (u, v).")
+            u, v = components
+            return self.gradient(v, 0) - self.gradient(u, 1)
+
+        elif self.ndim == 3:
+            if len(components) != 3:
+                raise ValueError("3D curl requires exactly 3 components (u, v, w).")
+            u, v, w = components
+            omega_x = self.gradient(w, 1) - self.gradient(v, 2)
+            omega_y = self.gradient(u, 2) - self.gradient(w, 0)
+            omega_z = self.gradient(v, 0) - self.gradient(u, 1)
+            return (omega_x, omega_y, omega_z)
+
+        else:
+            raise ValueError(f"Curl is only defined for 2D and 3D, got {self.ndim}D.")

@@ -23,8 +23,8 @@ class DataConfig:
     spatial_dim: int = 2
     """Spatial dimensionality (2 for 2D+T, 3 for 3D+T). Single source of truth for all modules."""
 
-    grid_resolution: Tuple[int, ...] = (128, 128)
-    """Spatial grid resolution. Length must match spatial_dim (e.g., (128, 128) for 2D)."""
+    grid_resolution: Tuple[int, ...] = (64, 64)
+    """Spatial grid resolution. Length must match spatial_dim (e.g., (64, 64) for 2D)."""
 
     time_steps: int = 200
     """Number of temporal snapshots."""
@@ -81,25 +81,31 @@ class ReconstructionConfig:
 class ExtractionConfig:
     """Configuration for Stage 2a: Velocity field extraction from Gaussians."""
 
-    method: Literal["gaussian_derivative", "finite_difference"] = "gaussian_derivative"
-    """Velocity extraction method."""
+    grid_resolution: Tuple[int, ...] = (64, 64)
+    """Grid resolution for extracted velocity field. Length determines dimensionality."""
 
-    kernel_size: int = 5
-    """Kernel size for Gaussian-to-grid splatting."""
+    delta_t_frames: int = 1
+    """Frame gap for finite-difference velocity computation. v = (pos[t+delta] - pos[t]) / (delta*dt)."""
 
-    sigma: float = 1.0
-    """Bandwidth for kernel density estimation."""
+    kernel_bandwidth: float = 0.02
+    """Bandwidth σ for Gaussian kernel interpolation (physical units). Used when Gaussian scales not available."""
+
+    min_weight: float = 1e-6
+    """Minimum total weight at a grid point; below this, velocity is set to zero."""
+
+    chunk_size: int = 8192
+    """Number of grid points to process at once during interpolation (memory control)."""
 
 
 @dataclass
 class DenoiserConfig:
     """Configuration for Stage 2b: Physics-informed U-Net denoiser."""
 
-    base_channels: int = 64
-    """Base channel count for U-Net (doubled at each downsampling level)."""
+    base_channels: int = 16
+    """Base channel count for U-Net. Channel progression: base → 2*base → 4*base → 8*base (bottleneck)."""
 
-    num_levels: int = 4
-    """Number of U-Net encoder/decoder levels."""
+    num_levels: int = 3
+    """Number of U-Net encoder/decoder levels (3 gives channels [16, 32, 64] with 128 bottleneck)."""
 
     learning_rate: float = 1e-4
     """Learning rate for denoiser training."""
@@ -107,17 +113,20 @@ class DenoiserConfig:
     num_epochs: int = 100
     """Number of training epochs."""
 
-    lambda_recon: float = 1.0
-    """Weight for reconstruction loss (MSE between denoised and input)."""
+    noise_levels: Tuple[float, ...] = (0.05, 0.1, 0.15, 0.2)
+    """Noise fractions for training data augmentation. Each creates a (noisy, clean) pair."""
 
-    lambda_div: float = 0.1
-    """Weight for divergence-free penalty (for incompressible flows)."""
+    lambda_recon: float = 1.0
+    """Weight for reconstruction loss (MSE between denoised and clean GT)."""
+
+    lambda_div: float = 0.001
+    """Weight for divergence-free penalty. Raw div loss is ~300x recon scale, so 0.001 keeps it subordinate."""
 
     lambda_temporal: float = 0.05
-    """Weight for temporal consistency loss."""
+    """Weight for temporal total-variation loss. Raw temporal loss is ~15x recon scale."""
 
-    lambda_smooth: float = 0.01
-    """Weight for spatial smoothness regularization."""
+    lambda_smooth: float = 1e-5
+    """Weight for spatial smoothness (Laplacian penalty). Raw smooth loss is ~57000x recon scale."""
 
 
 @dataclass
@@ -133,17 +142,21 @@ class DiscoveryConfig:
     include_nonlinear: bool = True
     """Include nonlinear terms (u*du/dx, etc.) in the library."""
 
-    threshold: float = 0.1
-    """Sparsity threshold for sequential thresholded least squares (STLSQ)."""
+    threshold: float = 0.005
+    """Sparsity threshold for STLSQ. Must be smaller than the smallest expected
+    coefficient (ν=0.01 for Re=100) to avoid thresholding real physics terms."""
 
     max_iter: int = 50
     """Maximum STLSQ iterations."""
 
-    alpha: float = 0.05
-    """Ridge regularization coefficient."""
+    alpha: float = 1e-6
+    """Ridge regularization coefficient. Keep near zero for well-conditioned
+    libraries; large alpha biases coefficients toward zero."""
 
-    normalize_columns: bool = True
-    """Normalize library columns before regression."""
+    normalize_columns: bool = False
+    """Normalize library columns before regression. Off by default because
+    normalization inflates spurious coefficient magnitudes, preventing
+    thresholding from eliminating false positives."""
 
     num_subsamples: int = 10_000
     """Number of spatiotemporal points to subsample for regression."""
@@ -232,10 +245,12 @@ def load_config(path: str | Path) -> PipelineConfig:
 
         field_names = {f.name for f in dataclasses.fields(cls)}
         filtered = {k: v for k, v in data.items() if k in field_names}
-        # Convert lists to tuples for tuple-typed fields
+        # Convert lists to tuples for tuple-typed fields.
+        # With `from __future__ import annotations`, f.type is a string,
+        # so check the default value type instead.
         for f in dataclasses.fields(cls):
-            if f.name in filtered and hasattr(f.type, "__origin__"):
-                if getattr(f.type, "__origin__", None) is tuple:
+            if f.name in filtered and isinstance(filtered[f.name], list):
+                if isinstance(f.default, tuple):
                     filtered[f.name] = tuple(filtered[f.name])
         return cls(**filtered)
 
