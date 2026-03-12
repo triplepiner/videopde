@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "videopde"
+version = "0.1.0"
+description = "Discovering governing PDEs from multi-view video"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+
+dependencies = [
+    "torch>=2.1",
+    "numpy>=1.24",
+    "scipy>=1.11",
+    "einops>=0.7",
+    "tyro>=0.6",
+    "pyyaml>=6.0",
+    "wandb>=0.16",
+    "matplotlib>=3.8",
+    "pysindy>=1.7",
+    "scikit-learn>=1.3",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+    "pytest-cov>=4.1",
+    "ruff>=0.1",
+]
+
+[tool.setuptools.packages.find]
+include = ["videopde*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

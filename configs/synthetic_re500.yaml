@@ -1,0 +1,4 @@
+experiment_name: synthetic_re500
+
+data:
+  reynolds_number: 500.0

@@ -1,0 +1,11 @@
+# Oracle baseline: skip reconstruction and denoising, use ground-truth velocity.
+# Useful for isolating discovery performance from upstream noise.
+
+experiment_name: oracle
+
+data:
+  reynolds_number: 100.0
+
+# Reconstruction and denoiser stages are bypassed when using oracle mode.
+# The pipeline script checks experiment_name == "oracle" to skip stages 1-2
+# and load ground-truth velocity fields directly from data_dir.

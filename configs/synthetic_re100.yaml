@@ -1,0 +1,4 @@
+experiment_name: synthetic_re100
+
+data:
+  reynolds_number: 100.0
