@@ -141,6 +141,24 @@ class SpectralNSSolver(NavierStokesSolver):
         """
         return 2.0 * np.cos(self.X) * np.cos(self.Y)
 
+    def multimode_vorticity(self) -> np.ndarray:
+        """Multi-mode initial vorticity with non-trivial advection.
+
+        Uses superposition of Fourier modes so that u·∇ω ≠ 0,
+        breaking the collinearity that makes single-mode Taylor-Green
+        degenerate for SINDy discovery.
+
+        Returns:
+            (N, N) vorticity array.
+        """
+        X, Y = self.X, self.Y
+        return (
+            2.0 * np.cos(X) * np.cos(Y)
+            + 0.8 * np.cos(2 * X) * np.sin(3 * Y)
+            - 0.5 * np.sin(X) * np.cos(2 * Y)
+            + 0.3 * np.sin(3 * X) * np.sin(Y)
+        )
+
     # ------------------------------------------------------------------
     # Spectral operators
     # ------------------------------------------------------------------

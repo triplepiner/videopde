@@ -10,9 +10,9 @@ use_wandb: false
 
 data:
   spatial_dim: 2
-  grid_resolution: [64, 64]
-  time_steps: 200
-  dt: 0.01
+  grid_resolution: [128, 128]
+  time_steps: 100
+  dt: 0.050505
   reynolds_number: 100.0
   domain_size: [1.0, 1.0]
   data_dir: data/synthetic
@@ -30,7 +30,7 @@ reconstruction:
   lambda_reg: 0.01
 
 extraction:
-  grid_resolution: [64, 64]
+  grid_resolution: [128, 128]
   delta_t_frames: 1
   kernel_bandwidth: 0.02
   min_weight: 0.000001
@@ -55,7 +55,7 @@ discovery:
   max_iter: 50
   alpha: 0.000001
   normalize_columns: false
-  num_subsamples: 10000
+  num_subsamples: 50000
 
 validation:
   hidden_dim: 256

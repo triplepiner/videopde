@@ -86,7 +86,9 @@ def generate_one(
     # --- Stage 1: Solve Navier-Stokes ---
     print("\n[1/4] Solving Navier-Stokes (spectral, RK4)...")
     solver = SpectralNSSolver(Re=Re, N=n_grid)
-    result = solver.solve(T_final=t_final, N_snapshots=n_snapshots, verbose=True)
+    ic = solver.multimode_vorticity()
+    result = solver.solve(T_final=t_final, N_snapshots=n_snapshots,
+                          initial_condition=ic, verbose=True)
 
     u, v, omega = result["u"], result["v"], result["omega"]
     diag = result["diagnostics"]

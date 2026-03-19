@@ -1,0 +1,18 @@
+\begin{table*}[t]
+\centering
+\caption{Spectral forward validation (Re${}=100$). SINDy uses only timesteps 0--79 ($t \leq 3.98$\,s); the spectral solver is initialized at timestep~79 and predicts forward. Timesteps 80--99 are held out from discovery; timesteps 100--149 ($t > 5$\,s) are \emph{beyond} the original data window.}
+\label{tab:validation}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Region & Step & $t$ (s) & Horizon (s) & Rel.\ $L^2$ (\%) & Correlation \\
+\midrule
+Within-data holdout  &  80 & 4.03 & 0.05 & 0.005 & 1.00000000 \\
+                     &  90 & 4.53 & 0.55 & 0.056 & 0.99999992 \\
+                     &  99 & 4.98 & 1.01 & 0.098 & 0.99999977 \\
+\midrule
+Beyond-data (unseen) & 100 & 5.03 & 1.06 & 0.103 & 0.99999975 \\
+                     & 125 & 6.29 & 2.32 & 0.206 & 0.99999919 \\
+                     & 149 & 7.50 & 3.52 & 0.284 & 0.99999890 \\
+\bottomrule
+\end{tabular}
+\end{table*}

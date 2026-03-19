@@ -26,7 +26,10 @@ env/
 # Project-specific
 data/synthetic/*.npy
 data/synthetic/*.npz
+data/synthetic/**/*.npz
+data/synthetic/**/*.npy
 data/synthetic/*.h5
+data/synthetic_64/
 data/scalarflow/*
 !data/**/.gitkeep
 outputs/
@@ -43,3 +46,11 @@ Thumbs.db
 # Logs
 *.log
 logs/
+
+# LaTeX build artifacts
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.out
+paper/*.zip
+paper/zikMFHFa

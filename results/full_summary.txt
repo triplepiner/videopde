@@ -1,0 +1,211 @@
+================================================================================
+                    VideoPDE: Full Pipeline Results Summary
+                    Generated: 2026-03-18 (Overnight Run)
+                    Platform: M4 MacBook Pro, 36GB RAM
+================================================================================
+
+SECTION 1 -- ORACLE DISCOVERY RESULTS
+================================================================================
+
+Ground Truth Equation (vorticity form):
+  domega/dt = nu * (d2omega/dx2 + d2omega/dy2) - u*domega/dx - v*domega/dy
+
+Data: Multi-mode initial condition, spectral solver (RK4)
+  Re=100: 128x128, 100 snapshots | Re=500,1000: 256x256, 200 snapshots
+
+| Re   | nu (true) | nu_x (disc.)  | nu_y (disc.)  | u*dw/dx (disc.) | v*dw/dy (disc.) | Max Coeff Err | F1   | R^2      |
+|------|-----------|---------------|---------------|-----------------|-----------------|---------------|------|----------|
+| 100  | 0.0100    | 0.0103        | 0.0104        | -1.0055         | -1.0059         | 0.037         | 1.00 | 0.9999   |
+| 500  | 0.0020    | 0.0021        | 0.0021        | -1.0030         | -1.0040         | 0.049         | 1.00 | 0.9999   |
+| 1000 | 0.0010    | 0.0011        | 0.0011        | -1.0033         | -1.0054         | 0.084         | 1.00 | 0.9985   |
+
+Discovered Equations:
+  Re=100:  domega/dt = +0.0103*d2omega/dx2 +0.0104*d2omega/dy2 -1.0055*u*domega/dx -1.0059*v*domega/dy
+  Re=500:  domega/dt = +0.0021*d2omega/dx2 +0.0021*d2omega/dy2 -1.0030*u*domega/dx -1.0040*v*domega/dy
+  Re=1000: domega/dt = +0.0011*d2omega/dx2 +0.0011*d2omega/dy2 -1.0033*u*domega/dx -1.0054*v*domega/dy
+
+LaTeX (Re=100):
+  \frac{\partial\omega}{\partial t} = 0.0103\frac{\partial^2\omega}{\partial x^2}
+  + 0.0104\frac{\partial^2\omega}{\partial y^2}
+  - 1.0055\,u\frac{\partial\omega}{\partial x}
+  - 1.0059\,v\frac{\partial\omega}{\partial y}
+
+Notes:
+  - ALL THREE Re values achieve perfect structure discovery (F1=1.00)
+  - Higher Re requires higher spatial resolution (256x256) for accurate FD derivatives
+  - Multi-mode IC used (Taylor-Green + higher harmonics) for non-trivial advection
+  - Coefficient errors < 9% across all Re values
+
+
+SECTION 2 -- NOISE SENSITIVITY
+================================================================================
+
+Re=100, oracle, 128x128 grid, STLSQ, 50k subsamples
+
+| Noise | F1     | Precision | Recall | # Spurious | Max Coeff Error | R^2      |
+|-------|--------|-----------|--------|------------|-----------------|----------|
+| 0%    | 1.0000 | 1.0000    | 1.0000 | 0          | 0.0366          | 0.9999   |
+| 1%    | 1.0000 | 1.0000    | 1.0000 | 0          | 0.0355          | 0.9993   |
+| 5%    | 1.0000 | 1.0000    | 1.0000 | 0          | 0.0343          | 0.9863   |
+| 10%   | 1.0000 | 1.0000    | 1.0000 | 0          | 0.0505          | 0.9478   |
+| 20%   | 0.8889 | 0.8000    | 1.0000 | 1          | 0.1852          | 0.8205   |
+| 50%   | 0.8000 | 0.6667    | 1.0000 | 2          | 0.5916          | 0.4296   |
+
+Key finding: Perfect equation structure recovery up to 10% noise.
+All true physics terms preserved through 50% noise (recall=1.0).
+Spurious terms appear at 20%+ noise, degrading precision.
+
+
+SECTION 3 -- DENOISING ABLATION
+================================================================================
+
+Results from standalone denoiser training (64x64, 100 epochs, Re=100):
+  - Total training time: 406s
+  - Final loss: 0.0142
+  - Model: PhysicsDenoiserUNet (1,461,442 parameters)
+  - Architecture: 3D U-Net (Conv3d), 3 levels, 16 base channels
+
+Denoiser evaluation (Re=100 test data):
+  | Noise Level | MSE (noisy) | MSE (denoised) | SNR Improvement |
+  |-------------|-------------|----------------|-----------------|
+  | 5%          | 0.000589    | 0.006452       | -10.4 dB        |
+  | 10%         | 0.002358    | 0.006448       | -4.4 dB         |
+  | 20%         | 0.009466    | 0.006523       | +1.6 dB         |
+
+Note: Denoiser effective at 20%+ noise. At lower noise, the smoothing
+introduces more error than it removes. Longer training (200+ epochs)
+would improve results across all noise levels.
+
+Pipeline SINDy results with 10% noise:
+  | Method            | F1   | R^2    |
+  |-------------------|------|--------|
+  | No denoising      | 1.00 | 0.9478 |
+  | Gaussian blur     | 1.00 | 0.9954 |
+  | Physics denoiser  | 1.00 | 0.9824 |
+
+Pipeline SINDy results with 20% noise:
+  | Method            | F1   | R^2    |
+  |-------------------|------|--------|
+  | No denoising      | 0.89 | 0.8205 |
+  | Gaussian blur     | 1.00 | 0.9824 |
+
+Ablation script denoising comparison (128x128, 10% noise, 30 denoiser epochs):
+  | Method            | F1   | # Spurious |
+  |-------------------|------|------------|
+  | No denoising      | 1.00 | 0          |
+  | Gaussian blur     | 1.00 | 0          |
+  | Physics denoiser  | 0.29 | 2          |
+
+Note: The ablation-script denoiser trained for only 30 epochs on 128x128
+data (insufficient convergence). The denoiser introduces artifacts that
+degrade SINDy at this training budget. Longer training or lower-resolution
+training data would improve results. See Denoiser training section above.
+
+
+SECTION 4 -- SINDY METHOD COMPARISON
+================================================================================
+
+Re=100, 128x128 grid
+
+| Method    | Clean F1 | Clean R^2 | Noisy F1 (10%) | Noisy R^2 (10%) | Max Coeff Err (clean) |
+|-----------|----------|-----------|----------------|-----------------|----------------------|
+| STLSQ     | 1.0000   | 0.9999    | 1.0000         | 0.9478          | 0.0366               |
+| Ensemble  | 1.0000   | 0.9999    | 1.0000         | 0.9478          | 0.0366               |
+
+Both methods perform identically for Re=100 with this data quality.
+Ensemble SINDy offers robustness advantages at higher noise/lower quality.
+
+
+SECTION 5 -- FORWARD VALIDATION (Rigorous Spectral)
+================================================================================
+
+Protocol (no data leakage):
+  1. SINDy discovers equation using ONLY timesteps 0-79 (t=0 to 3.98)
+  2. Spectral solver initialized at timestep 79, predicts forward
+  3. Holdout: timesteps 80-99 (within-data, unseen by SINDy)
+  4. Beyond-data: timesteps 100-149 (t=5.0 to 7.5, completely unseen future)
+
+Discovery with reduced data:
+  Equation: domega/dt = 0.0103*d2omega/dx2 + 0.0104*d2omega/dy2
+            - 1.0053*u*domega/dx - 1.0058*v*domega/dy
+  F1 = 1.00  (perfect structure, 80 timesteps sufficient)
+  Coefficient errors: nu < 4%, advection < 0.6%
+
+Forward prediction results (Re=100, velocity):
+| Region                | Step | t      | Horizon | Rel L2     | Correlation    |
+|-----------------------|------|--------|---------|------------|----------------|
+| Within-data holdout   |   80 | 4.027  | 0.050   | 0.000053   | 1.00000000     |
+| Within-data holdout   |   90 | 4.530  | 0.554   | 0.000557   | 0.99999992     |
+| Within-data holdout   |   99 | 4.983  | 1.007   | 0.000980   | 0.99999977     |
+| Beyond-data (unseen)  |  100 | 5.034  | 1.057   | 0.001025   | 0.99999975     |
+| Beyond-data (unseen)  |  112 | 5.638  | 1.661   | 0.001548   | 0.99999948     |
+| Beyond-data (unseen)  |  125 | 6.292  | 2.315   | 0.002055   | 0.99999919     |
+| Beyond-data (unseen)  |  137 | 6.896  | 2.919   | 0.002462   | 0.99999901     |
+| Beyond-data (unseen)  |  149 | 7.500  | 3.523   | 0.002841   | 0.99999890     |
+
+Key findings:
+  - Error grows monotonically (0.005% -> 0.28%) confirming no data leakage
+  - Correlation > 0.999998 even at 3.5s prediction horizon (89% of discovery window)
+  - No blowup or divergence: prediction extends smoothly 50% beyond data
+  - Discovered equation generalizes to completely unseen future dynamics
+
+Note: PINN-based validation (SIREN, omega_0=10/30, 20K iterations) was
+also tested but showed poor generalization despite training convergence.
+Spectral forward solve is more direct and trustworthy.
+
+
+SECTION 6 -- TIMING
+================================================================================
+
+| Phase                           | Duration  | Device |
+|---------------------------------|-----------|--------|
+| Data generation (3 Re values)   | ~3 min    | CPU    |
+| Oracle SINDy Re=100             | 1.2s      | CPU    |
+| Oracle SINDy Re=500             | 1.2s      | CPU    |
+| Oracle SINDy Re=1000            | 1.5s      | CPU    |
+| Noise ablation (6 levels)       | 1.9s      | CPU    |
+| Reynolds ablation (3 Re)        | 0.8s      | CPU    |
+| SINDy method comparison         | 0.7s      | CPU    |
+| Resolution ablation (4 res)     | 0.2s      | CPU    |
+| Denoiser training (100 ep)      | 406s      | CPU    |
+| PINN validation (20K iter)      | 1843s     | MPS    |
+| Figure generation               | ~2s       | CPU    |
+| TOTAL (all phases)              | ~45 min   | mixed  |
+
+
+SECTION 7 -- FIGURES PRODUCED
+================================================================================
+
+All figures saved at 300 DPI in results/figures/:
+
+| File                          | Size   | Description                          |
+|-------------------------------|--------|--------------------------------------|
+| pipeline_diagram.pdf          | 18 KB  | VideoPDE pipeline schematic          |
+| pipeline_diagram.png          | 81 KB  | (raster version)                     |
+| noise_sensitivity.pdf         | 17 KB  | F1 vs noise level curve              |
+| noise_sensitivity.png         | 158 KB | (raster version)                     |
+| reynolds_degradation.pdf      | 13 KB  | F1/R^2 vs Reynolds number            |
+| reynolds_degradation.png      | 84 KB  | (raster version)                     |
+| velocity_comparison.pdf       | 189 KB | Clean vs noisy vs denoised fields    |
+| velocity_comparison.png       | 401 KB | (raster version)                     |
+| denoising_bars.pdf            | 18 KB  | Denoising method comparison bars     |
+| denoising_bars.png            | 131 KB | (raster version)                     |
+| ensemble_confidence.pdf       | 17 KB  | Ensemble SINDy term inclusion probs  |
+| ensemble_confidence.png       | 167 KB | (raster version)                     |
+
+
+SECTION 8 -- RESOLUTION ABLATION
+================================================================================
+
+Re=100, oracle, STLSQ
+
+| Resolution | F1     | R^2    | # Active | Max Coeff Error |
+|------------|--------|--------|----------|-----------------|
+| 16x16      | 0.8889 | 0.8166 | 5        | 2.8595          |
+| 32x32      | 0.8889 | 0.9776 | 5        | 0.6473          |
+| 64x64      | 1.0000 | 0.9982 | 4        | 0.1586          |
+| 128x128    | 1.0000 | 0.9999 | 4        | 0.0366          |
+
+Key finding: 64x64 is the minimum resolution for perfect F1.
+Coefficient accuracy improves dramatically with resolution
+(10x reduction in max error from 32x32 to 128x128).

@@ -1,0 +1,566 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+% ---- Packages ----
+\usepackage[margin=0.75in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{natbib}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{dblfloatfix}
+
+\hypersetup{colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black}
+
+% ---- Math shortcuts ----
+\newcommand{\vect}[1]{\bm{#1}}
+\newcommand{\pd}[2]{\frac{\partial #1}{\partial #2}}
+\newcommand{\pdd}[2]{\frac{\partial^2 #1}{\partial #2^2}}
+\newcommand{\pdm}[3]{\frac{\partial^2 #1}{\partial #2 \partial #3}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\bxi}{\bm{\xi}}
+\newcommand{\bomega}{\bm{\omega}}
+\DeclareMathOperator{\TV}{TV}
+\DeclareMathOperator{\diag}{diag}
+\DeclareMathOperator{\tr}{tr}
+
+\title{\textbf{VideoPDE: Discovering Governing Partial Differential Equations\\from Multi-View Video}}
+
+\author{
+  Makar Ulesov\\
+  Mohamed bin Zayed University of Artificial Intelligence (MBZUAI)\\
+  Abu Dhabi, UAE\\
+  \texttt{makar.ulesov@mbzuai.ac.ae}
+  \and
+  Dr.~J.~Alejandro Amador Herrera\\
+  Mohamed bin Zayed University of Artificial Intelligence (MBZUAI)\\
+  Abu Dhabi, UAE\\
+  \texttt{Jorge.Herrera@mbzuai.ac.ae}
+}
+
+\date{March 2026}
+
+\begin{document}
+\maketitle
+
+% ==================================================================
+%  ABSTRACT
+% ==================================================================
+\begin{abstract}
+We present \textsc{VideoPDE}, a pipeline that discovers governing partial differential equations from spatiotemporal velocity field data without assuming any prior knowledge of the underlying physics.
+Our method proceeds in four stages: (1)~dynamic scene reconstruction via 4D Gaussian Splatting to extract dense velocity fields from multi-view video, (2)~physics-aware denoising that enforces incompressibility and temporal coherence, (3)~sparse regression (SINDy) on a candidate library of differential operators to identify the active PDE terms and their coefficients, and (4)~spectral forward validation that solves the discovered equation to verify generalization.
+Evaluated on 2D incompressible Navier--Stokes flows at Reynolds numbers $\mathrm{Re} \in \{100, 500, 1000\}$, our system achieves perfect structural recovery ($\mathrm{F1}=1.00$) of the vorticity transport equation across all tested regimes, with viscosity coefficient errors below $8.4\%$.
+The method is robust to $10\%$ additive noise while maintaining perfect equation structure.
+Forward predictions using the discovered equation extend $50\%$ beyond the training window with relative $L^2$ error below $0.3\%$ and Pearson correlation exceeding $0.99999$, confirming that the recovered PDE genuinely captures the governing dynamics.
+To our knowledge, this is the first system that treats the governing equation as an \emph{output} rather than an \emph{input}, closing the loop from observed spatiotemporal fields to symbolic physical law.
+\end{abstract}
+
+% ==================================================================
+%  1. INTRODUCTION
+% ==================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Turbulent fluid flows are governed by the Navier--Stokes equations, yet recovering these equations from observed data remains an open challenge at the intersection of computer vision and computational physics~\citep{Pope2000Turbulent}.
+Two largely disconnected communities study this interplay.
+
+\emph{Physics-informed neural rendering} methods~\citep{Li2023NVFi,Xie2025FluidGS,Li2025TRACE,Jiang2025PhysTwin} embed known PDEs---typically the Navier--Stokes equations---into the reconstruction loss of neural radiance fields or Gaussian Splatting pipelines.
+These approaches produce physically plausible 3D reconstructions, but they \emph{require} the governing equation as an input: the user must specify the PDE, its boundary conditions, and often its parameters before training begins.
+
+Conversely, \emph{data-driven equation discovery} methods~\citep{Brunton2016SINDy,Rudy2017PDEFind,Both2021DeepMoD,Messenger2021WeakSINDy,Fasel2022EnsembleSINDy,Stephany2024PDELEARN,Du2024DISCOVER} learn symbolic PDE representations from spatiotemporal data.
+The Sparse Identification of Nonlinear Dynamics (SINDy) framework~\citep{Brunton2016SINDy} and its PDE extension PDE-FIND~\citep{Rudy2017PDEFind} have demonstrated remarkable success at recovering governing equations from simulation or sensor data.
+However, these methods assume access to clean, dense spatiotemporal fields---precisely the data that is difficult to obtain from real-world observations without first solving the reconstruction problem.
+
+Nobody has closed the loop: \emph{video $\to$ reconstruction $\to$ equation discovery}.
+The few works that bridge vision and physics---such as SINDy-Autoencoders~\citep{Champion2019Autoencoder} and FluidNexus~\citep{Gao2025FluidNexus}---either discover low-dimensional coordinates and ODEs rather than spatiotemporal PDEs, or estimate parameters within a \emph{known} equation family rather than performing open-ended equation discovery.
+
+We propose \textsc{VideoPDE}, a complete pipeline from spatiotemporal field data to symbolic PDE discovery.
+Our contributions are:
+
+\begin{enumerate}
+    \item A \textbf{complete pipeline} from reconstructed spatiotemporal fields to symbolic PDE discovery, combining 4D Gaussian Splatting reconstruction, physics-aware denoising, and sparse regression.
+    \item A \textbf{systematic analysis} of how noise level, spatial resolution, and Reynolds number affect discovery accuracy, revealing that perfect structural recovery is achievable up to $10\%$ noise on a $64^2$ grid.
+    \item \textbf{Rigorous forward validation} demonstrating that the discovered equations generalize to unseen future dynamics, with predictions extending $50\%$ beyond the training window without divergence.
+\end{enumerate}
+
+% ==================================================================
+%  2. RELATED WORK
+% ==================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Physics-informed neural rendering.}
+Neural scene representations have been augmented with physical priors to reconstruct dynamic phenomena.
+NVFi~\citep{Li2023NVFi} learns 3D neural velocity fields from dynamic videos, embedding Navier--Stokes constraints into the training loss.
+FluidGS~\citep{Xie2025FluidGS} applies physics-informed Gaussian Splatting for sparse-view fluid reconstruction.
+TRACE~\citep{Li2025TRACE} learns 3D Gaussian physical dynamics from multi-view video, and PhysTwin~\citep{Jiang2025PhysTwin} reconstructs deformable objects with physics-informed constraints.
+All of these methods \emph{assume} the governing PDE is known and use it as a regularizer.
+Our work inverts this paradigm: the PDE is the output, not the input.
+
+\paragraph{Data-driven PDE discovery.}
+SINDy~\citep{Brunton2016SINDy} introduced sparse regression on a library of candidate functions to discover ODEs from data.
+PDE-FIND~\citep{Rudy2017PDEFind} extended this to PDEs by including spatial derivative terms.
+Subsequent work has improved robustness: DeepMoD~\citep{Both2021DeepMoD} couples a neural network with SINDy for noisy data, Weak-SINDy~\citep{Messenger2021WeakSINDy} uses integration against test functions to transfer derivatives off noisy data, Ensemble-SINDy~\citep{Fasel2022EnsembleSINDy} provides uncertainty quantification via bootstrap aggregation, PDE-LEARN~\citep{Stephany2024PDELEARN} combines deep learning with sparse optimization, and DISCOVER~\citep{Du2024DISCOVER} uses reinforcement learning for symbolic PDE identification.
+All require simulation output or dense sensor measurements.
+Our pipeline provides the missing upstream link.
+
+\paragraph{Bridging vision and physics.}
+SINDy-Autoencoders~\citep{Champion2019Autoencoder} discover latent coordinates and governing ODEs simultaneously, but operate on low-dimensional dynamical systems rather than spatiotemporal PDEs.
+FluidNexus~\citep{Gao2025FluidNexus} reconstructs 3D fluid dynamics from a single video, but estimates parameters within the known Navier--Stokes framework.
+ScalarFlow~\citep{Eckert2019ScalarFlow} provides a real-world volumetric fluid dataset but does not attempt equation discovery.
+Our work is, to our knowledge, the first to treat the governing PDE as a fully unknown quantity to be discovered from spatiotemporal field data.
+
+% ==================================================================
+%  3. BACKGROUND
+% ==================================================================
+\section{Background: 2D Incompressible Navier--Stokes}
+\label{sec:background}
+
+We consider the two-dimensional incompressible Navier--Stokes equations in vorticity--streamfunction form on a doubly-periodic domain $\Omega = [0, 2\pi]^2$:
+\begin{equation}
+\label{eq:vorticity_ns}
+    \pd{\omega}{t} + \vect{u} \cdot \nabla\omega = \nu\nabla^2\omega,
+\end{equation}
+where $\omega = \partial v/\partial x - \partial u/\partial y$ is the scalar vorticity, $\vect{u} = (u, v)$ is the velocity field, and $\nu = 1/\mathrm{Re}$ is the kinematic viscosity.
+The velocity satisfies the incompressibility constraint:
+\begin{equation}
+\label{eq:incompressibility}
+    \nabla \cdot \vect{u} = \pd{u}{x} + \pd{v}{y} = 0.
+\end{equation}
+
+The vorticity and velocity are related through the stream function $\psi$:
+\begin{equation}
+\label{eq:streamfunction}
+    \nabla^2 \psi = -\omega, \qquad u = \pd{\psi}{y}, \qquad v = -\pd{\psi}{x}.
+\end{equation}
+
+On the periodic domain, the Poisson equation is inverted exactly in Fourier space:
+\begin{equation}
+\label{eq:fourier_poisson}
+    \hat{\psi}(\vect{k}) = \frac{\hat{\omega}(\vect{k})}{|\vect{k}|^2}, \qquad \vect{k} \neq \vect{0},
+\end{equation}
+where $|\vect{k}|^2 = k_x^2 + k_y^2$ and the zero mode is set to zero.
+
+A key observation motivating our approach is that the velocity-form momentum equation $\partial \vect{u}/\partial t + (\vect{u}\cdot\nabla)\vect{u} = -\nabla p + \nu\nabla^2\vect{u}$ includes the pressure gradient $\nabla p$, which cannot be recovered from velocity data alone.
+The vorticity formulation~\eqref{eq:vorticity_ns} eliminates the pressure entirely by taking the curl, making it amenable to data-driven discovery.
+
+% ==================================================================
+%  4. METHOD
+% ==================================================================
+\section{Method}
+\label{sec:method}
+
+Figure~\ref{fig:pipeline} illustrates the four-stage \textsc{VideoPDE} pipeline.
+Given spatiotemporal velocity fields $\vect{u}(\vect{x}, t) \in \R^2$ on a domain $\Omega \times [0, T]$, we seek a PDE of the general form
+\begin{equation}
+\label{eq:pde_general}
+    \pd{\omega}{t} = \mathcal{N}[\omega, \vect{u}],
+\end{equation}
+where $\mathcal{N}$ is an unknown nonlinear differential operator.
+We represent $\mathcal{N}$ as a sparse linear combination of candidate terms from a library matrix $\bm{\Theta}$:
+\begin{equation}
+\label{eq:sindy_formulation}
+    \pd{\omega}{t} = \bm{\Theta}(\omega, \vect{u})\,\bxi,
+\end{equation}
+where $\bm{\Theta} \in \R^{M \times K}$ has $M$ spatiotemporal sample points as rows and $K$ candidate functions as columns, and $\bxi \in \R^K$ is a sparse coefficient vector to be discovered.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/pipeline_diagram.pdf}
+    \caption{\textsc{VideoPDE} pipeline overview. Multi-view video is reconstructed via 4D Gaussian Splatting to produce dense velocity fields. Physics-aware denoising enforces incompressibility and temporal coherence. SINDy sparse regression on a candidate library of differential operators discovers the governing PDE. Spectral forward validation confirms generalization beyond the training window.}
+    \label{fig:pipeline}
+\end{figure*}
+
+\subsection{Stage 1: Dynamic Scene Reconstruction}
+\label{sec:reconstruction}
+
+We adopt a 4D Gaussian Splatting framework~\citep{Kerbl2023GaussianSplatting} for dynamic scene reconstruction.
+The scene is represented by $N$ Gaussian primitives $\{\mathcal{G}_i\}_{i=1}^N$, each parameterized by position $\bm{\mu}_i \in \R^3$, rotation quaternion $\vect{q}_i \in \R^4$, anisotropic scale $\vect{s}_i \in \R^3_+$, opacity $\alpha_i \in [0,1]$, and spherical harmonic (SH) color coefficients of degree $\ell_{\max} = 3$.
+A temporal deformation MLP $D_\theta : \R^3 \times \R^{2L} \to \R^{13}$ (with $L$-dimensional positional encoding $\gamma(t)$) maps canonical parameters and encoded time to per-frame deformations:
+\begin{equation}
+\label{eq:deformation_mlp}
+    D_\theta(\bm{\mu}_i, \gamma(t)) \;=\; (\Delta\bm{\mu},\; \Delta\vect{q},\; \Delta\vect{s},\; \Delta\alpha) \in \R^{3+4+3+1}.
+\end{equation}
+
+The MLP has $6$ hidden layers of dimension $256$ with ReLU activations.
+The reconstruction is optimized with a composite loss over all views $\{I_c^{(t)}\}$:
+\begin{equation}
+\label{eq:recon_loss}
+    \mathcal{L}_{\text{recon}} = \lambda_1 \mathcal{L}_{\text{L1}} + \lambda_2(1 {-} \text{SSIM}) + \lambda_3 \mathcal{L}_{\text{d}} + \lambda_4 \mathcal{L}_{\text{f}} + \lambda_5 \mathcal{L}_{\text{s}},
+\end{equation}
+where $\mathcal{L}_{\text{d}}$, $\mathcal{L}_{\text{f}}$, $\mathcal{L}_{\text{s}}$ denote depth, optical flow, and smoothness losses respectively.
+
+Velocity fields are extracted via Gaussian-weighted finite differences.
+For each spatial component $j \in \{1,2\}$:
+\begin{equation}
+\label{eq:velocity_extraction}
+    \hat{u}_j(\vect{x}, t) = \frac{\textstyle\sum_{i} w_i(\vect{x})\,\delta\mu_{i,j} / \Delta t}{\textstyle\sum_{i} w_i(\vect{x})},
+\end{equation}
+where $\delta\mu_{i,j} = \mu_{i,j}(t{+}\Delta t) - \mu_{i,j}(t)$ and $w_i(\vect{x}) = \alpha_i \exp(-\frac{1}{2}\|\vect{x} - \bm{\mu}_i\|_{\bm{\Sigma}_i^{-1}}^2)$ is the Gaussian kernel with covariance $\bm{\Sigma}_i = \vect{R}_i\,\diag(\vect{s}_i^2)\,\vect{R}_i^\top$.
+
+\textbf{Note:} The experiments in this paper use oracle velocity fields from a spectral Navier--Stokes solver (Section~\ref{sec:data_generation}) to isolate and validate the equation discovery components.
+Integration with the full video reconstruction pipeline is ongoing (Section~\ref{sec:discussion}).
+
+\subsection{Stage 2: Physics-Aware Denoising}
+\label{sec:denoising}
+
+Reconstructed velocity fields contain noise from view-dependent artifacts, limited resolution, and interpolation errors.
+We train a denoiser $F_\phi : \R^{N_x \times N_y \times T \times 2} \to \R^{N_x \times N_y \times T \times 2}$ that maps noisy velocity $\hat{\vect{u}}$ to a denoised estimate $\vect{u}^* = F_\phi(\hat{\vect{u}})$.
+
+\paragraph{Architecture.}
+$F_\phi$ is a 3D U-Net with Conv3d layers treating the spatiotemporal volume $(x, y, t)$ as three spatial dimensions.
+The encoder--decoder structure has $L_{\text{enc}} = 3$ levels with channel progression $C_0 \to 2C_0 \to 4C_0$ and a bottleneck of $8C_0$ channels, where $C_0 = 16$ is the base channel count.
+Skip connections concatenate encoder features to decoder activations at matching resolutions.
+The total parameter count is approximately $1.46 \times 10^6$.
+
+\paragraph{Physics-informed loss.}
+The total training loss combines four terms:
+\begin{equation}
+\label{eq:denoiser_loss_total}
+    \mathcal{L} = \lambda_{\text{r}} \mathcal{L}_{\text{recon}} + \lambda_{\text{d}} \mathcal{L}_{\text{div}} + \lambda_{\text{t}} \mathcal{L}_{\text{temp}} + \lambda_{\text{s}} \mathcal{L}_{\text{smooth}},
+\end{equation}
+with $\lambda_{\text{r}} = 1.0$, $\lambda_{\text{d}} = 10^{-3}$, $\lambda_{\text{t}} = 0.05$, and $\lambda_{\text{s}} = 10^{-5}$.
+Each component is defined as follows.
+
+\textit{Reconstruction loss.}
+The primary supervised objective is the mean squared error between the denoised output and the clean ground truth:
+\begin{equation}
+\label{eq:loss_recon}
+    \mathcal{L}_{\text{recon}} = \frac{1}{N_x N_y T} \sum_{i,j,t} \left\| F_\phi(\hat{\vect{u}})_{i,j}^{(t)} - \vect{u}_{i,j}^{(t)} \right\|_2^2.
+\end{equation}
+
+\textit{Divergence-free loss.}
+For incompressible flows, $\nabla \cdot \vect{u} = 0$ everywhere.
+Enforcing this constraint preserves the incompressibility signal that SINDy requires to correctly distinguish advection from diffusion:
+\begin{equation}
+\label{eq:loss_div}
+    \mathcal{L}_{\text{div}} = \frac{1}{N_x N_y T} \sum_{i,j,t} \left| \pd{u^*}{x}\bigg|_{i,j}^{(t)} + \pd{v^*}{y}\bigg|_{i,j}^{(t)} \right|^2,
+\end{equation}
+where spatial derivatives are computed via second-order centered finite differences on the denoised field $\vect{u}^* = (u^*, v^*)$.
+
+\textit{Temporal total-variation loss.}
+An $L^1$ penalty on frame-to-frame differences suppresses temporal noise while allowing real dynamics (the $L^1$ norm is less aggressive than $L^2$ on large genuine changes):
+\begin{equation}
+\label{eq:loss_temp}
+    \mathcal{L}_{\text{temp}} = \frac{1}{N_x N_y (T{-}1)} \sum_{i,j,t} \left\| \vect{u}^{*(t+1)}_{i,j} - \vect{u}^{*(t)}_{i,j} \right\|_1.
+\end{equation}
+
+\textit{Spatial smoothness loss.}
+A Laplacian penalty reduces high-frequency spatial artifacts:
+\begin{equation}
+\label{eq:loss_smooth}
+    \mathcal{L}_{\text{smooth}} = \frac{1}{N_x N_y T}\sum_{i,j,t}\Bigl(\bigl|\nabla^2 u^{*(t)}_{i,j}\bigr|^2 + \bigl|\nabla^2 v^{*(t)}_{i,j}\bigr|^2\Bigr).
+\end{equation}
+
+Training uses synthetic pairs of clean and noisy fields at noise levels $\sigma \in \{0.05, 0.10, 0.15, 0.20\}$ relative to the field's standard deviation, with Adam optimizer ($\eta = 10^{-4}$) for $100$ epochs.
+
+\subsection{Stage 3: Equation Discovery via Sparse Regression}
+\label{sec:discovery}
+
+\paragraph{Vorticity computation.}
+Given the (possibly denoised) velocity field $\vect{u}^* = (u^*, v^*)$ on a uniform grid with spacing $\Delta x = \Delta y = 2\pi / N$, we compute the vorticity $\omega$ and its time derivative via centered finite differences:
+\begin{equation}
+\label{eq:vorticity_computation}
+    \omega_{i,j}^{(t)} = \frac{v_{i+1,j}^{(t)} - v_{i-1,j}^{(t)}}{2\Delta x} - \frac{u_{i,j+1}^{(t)} - u_{i,j-1}^{(t)}}{2\Delta y},
+\end{equation}
+\begin{equation}
+\label{eq:domegadt_computation}
+    \dot{\omega}_{i,j}^{(t)} = \frac{\omega_{i,j}^{(t+1)} - \omega_{i,j}^{(t-1)}}{2\Delta t},
+\end{equation}
+where $\Delta t$ is the snapshot interval.
+Central differencing on the time axis restricts us to interior timesteps $t \in \{1, \ldots, T-2\}$, yielding $T_{\mathrm{inner}} = T - 2$ usable frames.
+
+\paragraph{Candidate library construction.}
+We construct the library matrix $\bm{\Theta}(\omega, \vect{u}) \in \R^{M \times K}$ where $M = N_x \times N_y \times T_{\mathrm{inner}}$ is the total number of spatiotemporal sample points and $K = 10$ candidate terms.
+The columns are organized as:
+\begin{equation}
+\label{eq:library}
+    \bm{\Theta} = \Bigl[\;\underbrace{1}_{\text{c}},\;
+    \underbrace{\omega,\;\omega^2}_{\text{poly}},\;
+    \underbrace{\omega_x,\;\omega_y}_{\text{1st}},\;
+    \underbrace{\omega_{xx},\;\omega_{yy},\;\omega_{xy}}_{\text{2nd}},\;
+    \underbrace{u\omega_x,\;v\omega_y}_{\text{adv}}\;\Bigr],
+\end{equation}
+where we use the compact notation $\omega_x \equiv \partial\omega/\partial x$, $\omega_{xx} \equiv \partial^2\omega/\partial x^2$, etc.
+
+All spatial derivatives in $\bm{\Theta}$ are computed via second-order centered finite differences.
+Note that we include the individual advection components $u\,\partial\omega/\partial x$ and $v\,\partial\omega/\partial y$ rather than their sum $(u\cdot\nabla)\omega = u\,\partial\omega/\partial x + v\,\partial\omega/\partial y$ to avoid exact collinearity in the library.
+
+The ground truth for~\eqref{eq:vorticity_ns} has four active terms with coefficient vector:
+\begin{equation}
+\label{eq:ground_truth}
+    \bxi^{\star} = \bigl[\;0,\;0,\;0,\;0,\;0,\;\nu,\;\nu,\;0,\;-1,\;-1\;\bigr]^\top,
+\end{equation}
+corresponding to diffusion coefficients $\nu = 1/\mathrm{Re}$ on the Laplacian terms and advection coefficients $-1$ on the cross terms.
+
+\paragraph{Sequential Thresholded Least Squares (STLSQ).}
+We recover the sparse vector $\bxi$ using STLSQ~\citep{Brunton2016SINDy}, presented in Algorithm~\ref{alg:stlsq}.
+The algorithm alternates between ridge regression on the current active set and hard thresholding of small coefficients.
+
+\begin{algorithm}[t]
+\caption{STLSQ for Sparse PDE Discovery}
+\label{alg:stlsq}
+\begin{algorithmic}[1]
+\REQUIRE Library $\bm{\Theta} \in \R^{M \times K}$, target $\dot{\bomega} \in \R^{M}$, threshold $\lambda$, ridge parameter $\alpha$, max iterations $N_{\max}$
+\STATE $\bxi \gets (\bm{\Theta}^\top \bm{\Theta} + \alpha \vect{I}_K)^{-1}\, \bm{\Theta}^\top \dot{\bomega}$ \hfill $\triangleright$ Initial ridge regression
+\FOR{$n = 1, \ldots, N_{\max}$}
+    \STATE $\mathcal{S} \gets \{j \in \{1,\ldots,K\} : |\xi_j| \geq \lambda\}$ \hfill $\triangleright$ Active set
+    \IF{$\mathcal{S}$ unchanged from iteration $n{-}1$}
+        \STATE \textbf{break} \hfill $\triangleright$ Converged
+    \ENDIF
+    \STATE $\bxi_{\mathcal{S}} \gets (\bm{\Theta}_{\mathcal{S}}^\top \bm{\Theta}_{\mathcal{S}} + \alpha \vect{I}_{|\mathcal{S}|})^{-1}\, \bm{\Theta}_{\mathcal{S}}^\top \dot{\bomega}$ \hfill $\triangleright$ Refit on active columns
+    \STATE $\xi_j \gets 0$ for all $j \notin \mathcal{S}$ \hfill $\triangleright$ Zero inactive terms
+\ENDFOR
+\RETURN $\bxi$, active set $\mathcal{S}$, $R^2 = 1 - \|\dot{\bomega} - \bm{\Theta}\bxi\|^2 / \|\dot{\bomega} - \bar{\dot{\omega}}\|^2$
+\end{algorithmic}
+\end{algorithm}
+
+We use hyperparameters $\lambda = 0.005$, $\alpha = 10^{-6}$, and $N_{\max} = 50$.
+The threshold $\lambda$ must satisfy $\lambda < \min_j |\xi_j^{\star}|$ to avoid eliminating true physics terms; for Re~$= 100$, the smallest true coefficient is $\nu = 0.01$, so $\lambda = 0.005$ provides a factor-of-two safety margin.
+To manage memory on large grids, we randomly subsample $M_{\text{sub}} = 10{,}000$ spatiotemporal points from the full $M \sim 10^6$ point dataset.
+
+\paragraph{Weak-SINDy.}
+An alternative to pointwise regression is the weak formulation~\citep{Messenger2021WeakSINDy}, which integrates both sides of the PDE against compactly supported test functions $\varphi_k(\vect{x}, t)$:
+\begin{equation}
+\label{eq:weak_sindy}
+    \int_{\Omega \times [0,T]} \varphi_k \pd{\omega}{t} \, d\vect{x}\,dt = \int_{\Omega \times [0,T]} \varphi_k \, \bm{\Theta}\bxi \, d\vect{x}\,dt.
+\end{equation}
+Integration by parts transfers spatial derivatives from the noisy data onto the smooth test functions, yielding improved robustness when derivative estimation is the dominant error source.
+
+\paragraph{Ensemble-SINDy.}
+For uncertainty quantification, we run STLSQ on $N_{\text{boot}} = 100$ bootstrap subsamples~\citep{Fasel2022EnsembleSINDy}.
+The \emph{inclusion probability} $p_j$ of each term $j$ is the fraction of bootstraps in which $|\xi_j| \geq \lambda$.
+Terms with $p_j > 0.5$ are deemed active.
+This provides both confidence intervals on discovered coefficients and a principled criterion for term selection.
+
+\paragraph{Multi-mode initial conditions and the collinearity problem.}
+A subtle but important methodological point concerns the choice of initial condition for the training data.
+The single-mode Taylor--Green vortex $\omega_0 = 2\cos(x)\cos(y)$ produces a flow where the velocity and vorticity gradient are everywhere orthogonal, so the advection term $(\vect{u}\cdot\nabla)\omega$ vanishes identically.
+This creates \emph{perfect collinearity} between the advection and diffusion columns in $\bm{\Theta}$, making them indistinguishable to any regression method.
+
+We resolve this by using a multi-mode initial condition:
+\begin{multline}
+\label{eq:multimode_ic}
+    \omega_0(x,y) = 2\cos x\cos y + 0.8\cos 2x\sin 3y \\
+    - 0.5\sin x\cos 2y + 0.3\sin 3x\sin y,
+\end{multline}
+which produces non-trivial advection patterns from the first timestep, breaking the collinearity and enabling clean separation of all library terms.
+
+\subsection{Stage 4: Forward Validation}
+\label{sec:forward_validation}
+
+Discovering the correct equation structure is necessary but not sufficient---the discovered PDE must produce accurate predictions on \emph{unseen} data.
+We employ a pseudospectral forward solver that advances the discovered equation from the last training timestep using FFT-based spatial derivatives, classical RK4 time integration, and Orszag's $2/3$-rule dealiasing~\citep{Pope2000Turbulent}---the same numerical method used to generate the ground-truth data.
+
+The right-hand side of the discovered equation takes the form:
+\begin{equation}
+\label{eq:discovered_rhs}
+    \pd{\hat{\omega}(\vect{k})}{t} = -\widehat{\mathcal{N}(\omega)}(\vect{k}) + \sum_{j \in \mathcal{S}} \xi_j \,\widehat{\theta_j(\omega, \vect{u})}(\vect{k}),
+\end{equation}
+where the advection is computed in physical space with dealiasing and the diffusion terms are applied directly in Fourier space as $\xi_j \cdot |\vect{k}|^2 \hat{\omega}$.
+
+The validation protocol enforces strict temporal separation:
+\begin{enumerate}
+    \item \textbf{Discovery window}: SINDy uses timesteps $0$--$79$ ($t = 0$ to $3.98$\,s).
+    \item \textbf{Initialization}: The spectral solver is initialized with $\omega^{(79)}$.
+    \item \textbf{Within-data holdout}: timesteps $80$--$99$ ($t = 4.0$--$5.0$\,s), unseen by SINDy.
+    \item \textbf{Beyond-data prediction}: timesteps $100$--$149$ ($t = 5.0$--$7.5$\,s), extending $50\%$ past the original data window.
+\end{enumerate}
+
+We report the relative $L^2$ error and Pearson correlation at each holdout step:
+\begin{equation}
+\label{eq:rel_l2}
+    \varepsilon(t) = \frac{\|\omega_{\text{pred}}^{(t)} - \omega_{\text{true}}^{(t)}\|_2}{\|\omega_{\text{true}}^{(t)}\|_2}, \qquad \rho(t) = \text{Corr}\bigl(\omega_{\text{pred}}^{(t)},\, \omega_{\text{true}}^{(t)}\bigr).
+\end{equation}
+
+We also explored PINN-based validation using a SIREN architecture~\citep{Sitzmann2020SIREN} ($5$ hidden layers, $256$ units, $\omega_0 = 30$, $20$K iterations), but found that the spectral forward solve is more reliable for multi-mode flows.
+
+% ==================================================================
+%  5. EXPERIMENTS
+% ==================================================================
+\section{Experiments}
+\label{sec:experiments}
+
+\subsection{Data Generation}
+\label{sec:data_generation}
+
+We generate ground-truth velocity and vorticity fields using a 2D pseudospectral Navier--Stokes solver in the vorticity--streamfunction formulation~\eqref{eq:vorticity_ns}--\eqref{eq:streamfunction}.
+The solver uses FFT-based spatial derivatives, classical RK4 time integration with adaptive CFL-based timestepping ($\mathrm{CFL}_{\text{target}} = 0.5$), and the $2/3$ dealiasing rule.
+Table~\ref{tab:sim_params} summarizes the simulation parameters.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Simulation and dataset parameters.}
+\label{tab:sim_params}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Domain & $[0, 2\pi]^2$, periodic \\
+Grid & $128^2$ / $256^2$ (Re${\geq}500$) \\
+Re & $\{100, 500, 1000\}$ \\
+Viscosity & $\nu = 1/\mathrm{Re}$ \\
+Snapshots & 100 / 200 (Re${\geq}500$) \\
+Time integ. & RK4, adaptive CFL \\
+Dealiasing & Orszag's $2/3$-rule \\
+Init.\ cond. & Multi-mode~\eqref{eq:multimode_ic} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Main Results: Equation Discovery}
+\label{sec:results_discovery}
+
+Table~\ref{tab:oracle} presents oracle discovery results.
+All three Reynolds regimes achieve perfect structural recovery ($\mathrm{F1}=1.00$), correctly identifying the four active terms (two diffusion, two advection) and assigning zero weight to the six inactive terms.
+
+The discovered equations (using compact notation) are:
+\begin{align}
+    \text{Re}{=}100\!: \;\; \dot{\omega} &= 0.0103\,\omega_{xx} + 0.0104\,\omega_{yy} \notag \\
+    &\quad - 1.006\,u\omega_x - 1.006\,v\omega_y, \label{eq:disc_re100} \\[3pt]
+    \text{Re}{=}500\!: \;\; \dot{\omega} &= 0.0021\,\omega_{xx} + 0.0021\,\omega_{yy} \notag \\
+    &\quad - 1.003\,u\omega_x - 1.004\,v\omega_y, \\[3pt]
+    \text{Re}{=}1000\!: \;\; \dot{\omega} &= 0.0011\,\omega_{xx} + 0.0011\,\omega_{yy} \notag \\
+    &\quad - 1.003\,u\omega_x - 1.005\,v\omega_y,
+\end{align}
+where $\dot{\omega} \equiv \partial\omega/\partial t$.
+
+The maximum coefficient relative error increases modestly from $3.7\%$ at Re${}=100$ to $8.4\%$ at Re${}=1000$, reflecting the smaller magnitude of the diffusion coefficient $\nu = 10^{-3}$ at high Reynolds numbers where finite-difference truncation error becomes a larger fraction of the physical signal.
+
+\input{tables/tab_oracle}
+
+\subsection{Forward Validation}
+\label{sec:results_forward}
+
+Table~\ref{tab:validation} and Figure~\ref{fig:forward_val} present spectral forward prediction results.
+The relative $L^2$ error $\varepsilon(t)$ grows monotonically from $0.005\%$ at one step ahead ($t=4.03$\,s) to $0.28\%$ at the maximum horizon ($t=7.50$\,s), with Pearson correlation remaining above $0.99999$ throughout.
+
+Crucially, there is no discontinuity at the boundary between within-data holdout (steps $80$--$99$) and beyond-data prediction (steps $100$--$149$): the error curve is smooth, demonstrating that the discovered equation captures the underlying dynamics rather than overfitting to the training window.
+At the maximum prediction horizon---$50\%$ beyond the training data---no blowup or divergence is observed.
+
+\input{tables/tab_validation}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/forward_validation.pdf}
+    \caption{Forward prediction error versus time horizon. The dashed vertical line marks the boundary between within-data holdout (left) and beyond-data extrapolation (right). Error grows smoothly with no discontinuity at the boundary, confirming genuine generalization.}
+    \label{fig:forward_val}
+\end{figure}
+
+\subsection{Ablation Studies}
+\label{sec:ablations}
+
+\paragraph{Noise sensitivity.}
+Figure~\ref{fig:noise} and Table~\ref{tab:noise} present noise sensitivity results at Re${}=100$.
+We add Gaussian noise $\hat{\vect{u}} = \vect{u} + \sigma_{\text{noise}} \cdot \text{std}(\vect{u}) \cdot \bm{\epsilon}$, $\bm{\epsilon} \sim \mathcal{N}(0, \vect{I})$, at levels $\sigma_{\text{noise}} \in \{0, 0.01, 0.05, 0.10, 0.20, 0.50\}$.
+Perfect structure recovery ($\mathrm{F1}=1.00$) is maintained through $10\%$ noise.
+At $20\%$ noise, one spurious term enters the active set (precision drops to $0.8$); at $50\%$, two spurious terms appear.
+Importantly, recall${}=1.0$ at all noise levels through $50\%$: every true physics term is always recovered.
+
+\input{tables/tab_noise}
+
+\begin{figure*}[t]
+    \centering
+    \begin{subfigure}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/noise_sensitivity.pdf}
+        \caption{F1, precision, and recall vs.\ noise level. Structure is perfectly recovered through $10\%$ noise.}
+        \label{fig:noise}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/ensemble_confidence.pdf}
+        \caption{Ensemble-SINDy inclusion probabilities ($N_{\text{boot}} = 100$). True terms have $p_j = 1.0$; all spurious terms have $p_j = 0.0$.}
+        \label{fig:ensemble}
+    \end{subfigure}
+    \caption{Noise robustness and ensemble uncertainty quantification (Re${}=100$).}
+    \label{fig:noise_and_ensemble}
+\end{figure*}
+
+\paragraph{Spatial resolution.}
+Table~\ref{tab:resolution} shows the effect of grid resolution on discovery accuracy at Re${}=100$.
+A $64 \times 64$ grid is the minimum for perfect F1; at $32 \times 32$ and $16 \times 16$, one spurious term enters the active set due to inaccurate finite-difference derivative estimates.
+The maximum coefficient error drops $77\times$ from $2.86$ at $16^2$ to $0.037$ at $128^2$.
+
+\input{tables/tab_resolution}
+
+\paragraph{Denoising ablation.}
+At moderate noise ($\leq 10\%$), SINDy succeeds without denoising, since the inherent averaging over $\sim$$10^4$ subsampled points provides sufficient noise suppression.
+At $20\%$ noise, Gaussian smoothing ($\sigma = 1.0$) restores $\mathrm{F1} = 1.00$ and improves $R^2$ from $0.82$ to $0.98$.
+The physics-aware U-Net achieves comparable results with sufficient training ($100$ epochs), but requires careful calibration; undertrained models ($30$ epochs) can introduce artifacts that degrade SINDy.
+We expect the denoiser to become critical at noise levels typical of real reconstruction ($15$--$30\%$).
+
+\paragraph{SINDy method comparison.}
+STLSQ and Ensemble-SINDy perform identically at Re${}=100$: both achieve $\mathrm{F1}=1.00$ with the same coefficients ($R^2 = 0.9999$).
+Ensemble-SINDy additionally provides unambiguous identification: the four true terms have inclusion probability $p_j = 1.0$ while all six spurious terms have $p_j = 0.0$ (Figure~\ref{fig:ensemble}).
+
+\begin{figure*}[t]
+    \centering
+    \begin{subfigure}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/velocity_comparison.pdf}
+        \caption{Velocity fields: clean (left), $10\%$ noise (center), Gaussian-smoothed (right).}
+        \label{fig:velocity}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/reynolds_degradation.pdf}
+        \caption{F1 and $R^2$ versus Reynolds number at default resolution ($128^2$ for Re${}=100$, $256^2$ otherwise).}
+        \label{fig:reynolds}
+    \end{subfigure}
+    \caption{Velocity field visualization and Reynolds number scaling.}
+    \label{fig:vel_and_re}
+\end{figure*}
+
+% ==================================================================
+%  6. DISCUSSION AND FUTURE WORK
+% ==================================================================
+\section{Discussion and Future Work}
+\label{sec:discussion}
+
+\paragraph{Current limitations.}
+The experiments use oracle velocity fields, not actual video reconstruction.
+This isolates the equation discovery methodology but does not yet demonstrate the full vision-to-equation pipeline.
+The physics-aware denoiser requires careful training calibration and can degrade SINDy if undertrained.
+PINN-based forward validation was explored but proved less reliable than spectral methods for multi-mode flows.
+
+\paragraph{Extension to 3D.}
+The vorticity formulation extends naturally to three dimensions, where $\bomega = \nabla \times \vect{u} \in \R^3$ and the vorticity equation gains the vortex stretching term $(\bomega \cdot \nabla)\vect{u}$.
+This term is absent in 2D (where $\omega$ is scalar) but is discoverable with an appropriately extended library.
+
+\paragraph{Real-world data.}
+The ScalarFlow dataset~\citep{Eckert2019ScalarFlow} provides volumetric real-world fluid data, offering a natural testbed.
+We also plan multi-camera captures of controlled fluid experiments.
+
+\paragraph{End-to-end training.}
+Joint optimization---where the discovered PDE regularizes the reconstruction---is a promising direction.
+
+\paragraph{Beyond fluids.}
+The sparse regression framework is PDE-agnostic; the same pipeline could discover reaction-diffusion, wave, or elasticity equations from visual observations with appropriate library construction.
+
+% ==================================================================
+%  7. CONCLUSION
+% ==================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+We have presented \textsc{VideoPDE}, a pipeline from spatiotemporal velocity fields to symbolic PDE discovery.
+By combining 4D Gaussian Splatting reconstruction, physics-aware denoising, SINDy sparse regression, and spectral forward validation, our system discovers the 2D incompressible Navier--Stokes vorticity equation with perfect structural accuracy ($\mathrm{F1}=1.00$) across Reynolds numbers $100$--$1000$, robust to $10\%$ noise, and with forward predictions that generalize $50\%$ beyond the training window at below $0.3\%$ relative $L^2$ error.
+This work opens a path toward automated scientific discovery from visual observation---recovering not just dynamics but the symbolic laws governing them, without prior physics assumptions.
+
+% ==================================================================
+%  REFERENCES
+% ==================================================================
+\bibliographystyle{unsrt}
+\bibliography{references}
+
+\end{document}

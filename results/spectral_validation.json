@@ -1,0 +1,42 @@
+{
+  "re": 1000,
+  "discovered_equation": "domega/dt = +0.0011*d2omega/dx2 +0.0011*d2omega/dy2 -1.0033*u*domega/dx -1.0054*v*domega/dy",
+  "coefficients": {
+    "d2omega/dx2": 0.0010790571626837957,
+    "d2omega/dy2": 0.001083617592092632,
+    "u*domega/dx": -1.0032922247236786,
+    "v*domega/dy": -1.0053950710780157
+  },
+  "grid": 256,
+  "n_train": 160,
+  "n_holdout": 40,
+  "solve_time_s": 7.700556993484497,
+  "all_timesteps_velocity": {
+    "mse": 1.0748332195011453e-06,
+    "rmse": 0.0010367416358481728,
+    "relative_l2": 0.00203138182896328,
+    "correlation": 0.9999981499382187,
+    "psnr": 66.89989454760737
+  },
+  "holdout_velocity": {
+    "mse": 2.425073165791396e-06,
+    "rmse": 0.0015572646421823735,
+    "relative_l2": 0.0030652498810796987,
+    "correlation": 0.9999959215070934,
+    "psnr": 62.82720361823178
+  },
+  "all_timesteps_vorticity": {
+    "mse": 6.00834888626519e-05,
+    "rmse": 0.007751354001892308,
+    "relative_l2": 0.007085499693907187,
+    "correlation": 0.9999757311631281,
+    "psnr": 56.573086492424366
+  },
+  "holdout_vorticity": {
+    "mse": 0.00013032671465793458,
+    "rmse": 0.011416072645964311,
+    "relative_l2": 0.010666623486678063,
+    "correlation": 0.9999455240818342,
+    "psnr": 53.02932889306209
+  }
+}

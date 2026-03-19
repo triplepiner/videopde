@@ -1,0 +1,127 @@
+% VideoPDE Paper Tables
+% Generated: 2026-03-18
+% Use with \usepackage{booktabs}
+
+%% TABLE 1: Oracle Discovery Results
+\begin{table}[t]
+\centering
+\caption{Oracle equation discovery results across Reynolds numbers.
+Ground truth: $\partial\omega/\partial t = \nu\nabla^2\omega - \mathbf{u}\cdot\nabla\omega$.
+Re$=$100 uses $128^2$ grid; Re$=$500, 1000 use $256^2$.}
+\label{tab:oracle}
+\begin{tabular}{@{}rcccccc@{}}
+\toprule
+Re & $\nu$ (true) & $\nu_x$ (disc.) & $\nu_y$ (disc.) & F1 & R$^2$ & Max Err \\
+\midrule
+100  & 0.0100 & 0.0103 & 0.0104 & 1.00 & 0.9999 & 0.037 \\
+500  & 0.0020 & 0.0021 & 0.0021 & 1.00 & 0.9999 & 0.049 \\
+1000 & 0.0010 & 0.0011 & 0.0011 & 1.00 & 0.9985 & 0.084 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%% TABLE 2: Noise Sensitivity
+\begin{table}[t]
+\centering
+\caption{Noise sensitivity analysis (Re$=$100, oracle, STLSQ).}
+\label{tab:noise}
+\begin{tabular}{@{}rccccc@{}}
+\toprule
+Noise & F1 & Precision & Recall & Spurious & Max Coeff Err \\
+\midrule
+0\%  & 1.0000 & 1.0000 & 1.0000 & 0 & 0.037 \\
+1\%  & 1.0000 & 1.0000 & 1.0000 & 0 & 0.036 \\
+5\%  & 1.0000 & 1.0000 & 1.0000 & 0 & 0.034 \\
+10\% & 1.0000 & 1.0000 & 1.0000 & 0 & 0.051 \\
+20\% & 0.8889 & 0.8000 & 1.0000 & 1 & 0.185 \\
+50\% & 0.8000 & 0.6667 & 1.0000 & 2 & 0.592 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%% TABLE 3: SINDy Method Comparison
+\begin{table}[t]
+\centering
+\caption{SINDy method comparison (Re$=$100).}
+\label{tab:sindy}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Method & Clean F1 & Clean R$^2$ & Noisy F1 & Noisy R$^2$ \\
+\midrule
+STLSQ    & 1.0000 & 0.9999 & 1.0000 & 0.9478 \\
+Ensemble & 1.0000 & 0.9999 & 1.0000 & 0.9478 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%% TABLE 4: Resolution Ablation
+\begin{table}[t]
+\centering
+\caption{Grid resolution ablation (Re$=$100, oracle, STLSQ).}
+\label{tab:resolution}
+\begin{tabular}{@{}rcccc@{}}
+\toprule
+Resolution & F1 & R$^2$ & \# Active & Max Coeff Err \\
+\midrule
+$16\times16$   & 0.8889 & 0.8166 & 5 & 2.860 \\
+$32\times32$   & 0.8889 & 0.9776 & 5 & 0.647 \\
+$64\times64$   & 1.0000 & 0.9982 & 4 & 0.159 \\
+$128\times128$ & 1.0000 & 0.9999 & 4 & 0.037 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%% TABLE 5: Rigorous Spectral Forward Validation
+\begin{table}[t]
+\centering
+\caption{Spectral forward validation (Re$=$100). SINDy uses only timesteps
+0--79; solver initialized at $t{=}3.98$, predicts forward. Holdout
+timesteps 80--99 are unseen; timesteps 100--149 ($t{>}5$) are
+\emph{beyond} the original data window.}
+\label{tab:validation}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Region & Step & $t$ & Horizon (s) & Rel.\ L2 & Correlation \\
+\midrule
+Within-data holdout  &  80 & 4.03 & 0.05 & 0.000053 & 1.00000000 \\
+                     &  90 & 4.53 & 0.55 & 0.000557 & 0.99999992 \\
+                     &  99 & 4.98 & 1.01 & 0.000980 & 0.99999977 \\
+\midrule
+Beyond-data (unseen) & 100 & 5.03 & 1.06 & 0.001025 & 0.99999975 \\
+                     & 125 & 6.29 & 2.32 & 0.002055 & 0.99999919 \\
+                     & 149 & 7.50 & 3.52 & 0.002841 & 0.99999890 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%% TABLE 6: Reynolds Number Ablation
+\begin{table}[t]
+\centering
+\caption{Reynolds number ablation (oracle, STLSQ).}
+\label{tab:reynolds}
+\begin{tabular}{@{}rcccc@{}}
+\toprule
+Re & F1 & R$^2$ & \# Active & Max Coeff Err \\
+\midrule
+100  & 1.0000 & 0.9999 & 4 & 0.037 \\
+500  & 0.6667 & 0.9358 & 2 & 0.053 \\
+1000 & 0.5000 & 0.5300 & 4 & 0.498 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%% TABLE 7: Denoising Comparison (10% noise)
+\begin{table}[t]
+\centering
+\caption{Denoising method comparison for SINDy discovery (10\% noise, Re$=$100).}
+\label{tab:denoising}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Method & F1 & R$^2$ & Spurious & Note \\
+\midrule
+No denoising       & 1.00 & 0.948 & 0 & Raw noisy field \\
+Gaussian blur       & 1.00 & 0.995 & 0 & $\sigma=1.0$ \\
+Physics denoiser   & 1.00 & 0.982 & 0 & 20 epochs, trained \\
+\bottomrule
+\end{tabular}
+\end{table}

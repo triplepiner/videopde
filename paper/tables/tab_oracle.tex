@@ -1,0 +1,17 @@
+\begin{table*}[t]
+\centering
+\caption{Oracle equation discovery results across Reynolds numbers.
+Ground truth: $\partial\omega/\partial t = \nu(\partial^2\omega/\partial x^2 + \partial^2\omega/\partial y^2) - u\,\partial\omega/\partial x - v\,\partial\omega/\partial y$ with $\nu = 1/\mathrm{Re}$.
+Re${}=100$ uses a $128^2$ grid; Re${}=500,\,1000$ use $256^2$.
+All advection coefficients are within $0.6\%$ of the true value $-1$.}
+\label{tab:oracle}
+\begin{tabular}{@{}rccccccc@{}}
+\toprule
+Re & $\nu_{\text{true}}$ & $\hat{\nu}_x$ & $\hat{\nu}_y$ & $\hat{c}_{u\partial_x\omega}$ & $\hat{c}_{v\partial_y\omega}$ & F1 & $R^2$ \\
+\midrule
+100  & 0.0100 & 0.0103 & 0.0104 & $-1.006$ & $-1.006$ & 1.00 & 0.9999 \\
+500  & 0.0020 & 0.0021 & 0.0021 & $-1.003$ & $-1.004$ & 1.00 & 0.9999 \\
+1000 & 0.0010 & 0.0011 & 0.0011 & $-1.003$ & $-1.005$ & 1.00 & 0.9985 \\
+\bottomrule
+\end{tabular}
+\end{table*}
