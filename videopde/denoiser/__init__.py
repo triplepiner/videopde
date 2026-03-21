@@ -5,12 +5,16 @@ from videopde.denoiser.trainer import DenoiserTrainer
 from videopde.denoiser.unet import (
     PhysicsDenoiserUNet,
     SimpleConvDenoiser,
+    SliceDenoiser3D,
+    SpatioTemporalDenoiser3D,
     count_parameters,
 )
 
 __all__ = [
     "PhysicsDenoiserUNet",
     "SimpleConvDenoiser",
+    "SpatioTemporalDenoiser3D",
+    "SliceDenoiser3D",
     "PhysicsAwareLoss",
     "DenoiserTrainer",
     "count_parameters",

@@ -101,6 +101,10 @@ class ExtractionConfig:
 class DenoiserConfig:
     """Configuration for Stage 2b: Physics-informed U-Net denoiser."""
 
+    architecture: str = "unet"
+    """Denoiser architecture: 'unet' (2D+T Conv3d), 'factored_3d' (spatial 3D + temporal 1D),
+    'slice_3d' (multi-axis 2D slicing). For spatial_dim=2, 'unet' is always used."""
+
     base_channels: int = 16
     """Base channel count for U-Net. Channel progression: base → 2*base → 4*base → 8*base (bottleneck)."""
 
@@ -127,6 +131,10 @@ class DenoiserConfig:
 
     lambda_smooth: float = 1e-5
     """Weight for spatial smoothness (Laplacian penalty). Raw smooth loss is ~57000x recon scale."""
+
+    crop_size: int = 0
+    """Spatial patch crop size for 3D training (0 = no cropping). Random crop_size³ patches
+    from the full volume each epoch to manage GPU memory."""
 
 
 @dataclass
@@ -219,6 +227,32 @@ class PipelineConfig:
 
     use_wandb: bool = False
     """Enable Weights & Biases logging."""
+
+    def __post_init__(self) -> None:
+        """Validate spatial dimension consistency across config sections."""
+        dim = self.data.spatial_dim
+        if len(self.data.grid_resolution) != dim:
+            raise ValueError(
+                f"data.grid_resolution has {len(self.data.grid_resolution)} elements "
+                f"but data.spatial_dim={dim}. "
+                f"grid_resolution length must equal spatial_dim."
+            )
+        if len(self.extraction.grid_resolution) != dim:
+            raise ValueError(
+                f"extraction.grid_resolution has {len(self.extraction.grid_resolution)} elements "
+                f"but data.spatial_dim={dim}. "
+                f"extraction.grid_resolution length must equal spatial_dim."
+            )
+
+    @property
+    def spatial_dim(self) -> int:
+        """Shortcut to self.data.spatial_dim."""
+        return self.data.spatial_dim
+
+    @property
+    def n_velocity_components(self) -> int:
+        """Number of velocity components (equals spatial_dim: 2 for 2D, 3 for 3D)."""
+        return self.data.spatial_dim
 
 
 def load_config(path: str | Path) -> PipelineConfig:

@@ -49,13 +49,15 @@ class NavierStokesSolver(ABC):
                          (including t=0 and t=T_final).
 
         Returns:
-            Dict with at minimum:
-                'u':     x-velocity, shape (*spatial, N_snapshots)
-                'v':     y-velocity, shape (*spatial, N_snapshots)
-                'omega': vorticity,  shape (*spatial, N_snapshots)
-                'x':     1D x-coordinates
-                'y':     1D y-coordinates
-                't':     1D time array of length N_snapshots
+            Dict with standardized keys:
+                'velocity_components': list of D arrays, each (*spatial, N_snapshots)
+                'coordinates':         list of D 1D coordinate arrays
+                'time':                1D time array of length N_snapshots
+                'spatial_dim':         int (2 or 3)
+                'Re':                  float, Reynolds number
+                'nu':                  float, kinematic viscosity
+                'omega':               vorticity, shape (*spatial, N_snapshots)
+                'diagnostics':         dict with solver metadata
         """
         ...
 
@@ -272,14 +274,15 @@ class SpectralNSSolver(NavierStokesSolver):
             verbose: Print progress.
 
         Returns:
-            Dict with:
-                'u':     (N, N, N_snapshots)  x-velocity
-                'v':     (N, N, N_snapshots)  y-velocity
-                'omega': (N, N, N_snapshots)  vorticity
-                'x':     (N,)  x-coordinates
-                'y':     (N,)  y-coordinates
-                't':     (N_snapshots,)  snapshot times
-                'diagnostics': dict with 'dt_history', 'cfl_history', 'energy'
+            Dict with standardized keys:
+                'velocity_components': [u(N,N,T), v(N,N,T)]
+                'coordinates':         [x(N,), y(N,)]
+                'time':                (N_snapshots,)
+                'spatial_dim':         2
+                'Re':                  Reynolds number
+                'nu':                  kinematic viscosity
+                'omega':               (N, N, N_snapshots) vorticity
+                'diagnostics':         dict with 'dt_history', 'cfl_history', 'energy'
         """
         N = self.N
 
@@ -358,12 +361,13 @@ class SpectralNSSolver(NavierStokesSolver):
                 save_idx += 1
 
         return {
-            "u": u_save,
-            "v": v_save,
+            "velocity_components": [u_save, v_save],
+            "coordinates": [self.x, self.y],
+            "time": t_save,
+            "spatial_dim": 2,
+            "Re": self.Re,
+            "nu": self.nu,
             "omega": omega_save,
-            "x": self.x,
-            "y": self.y,
-            "t": t_save,
             "diagnostics": {
                 "dt_history": np.array(dt_history),
                 "cfl_history": np.array(cfl_history),

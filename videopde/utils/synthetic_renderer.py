@@ -307,18 +307,19 @@ class SyntheticRenderer:
 
 def save_ground_truth(
     output_dir: str | Path,
-    solver_result: dict[str, np.ndarray],
+    solver_result: dict,
     tracer: np.ndarray | None = None,
-    Re: float = 100.0,
+    Re: float | None = None,
     domain_size: float = 2 * np.pi,
 ) -> Path:
-    """Save ground-truth fields to an NPZ file.
+    """Save ground-truth fields to an NPZ file using standardized keys.
 
     Args:
         output_dir: Directory to save into (e.g., data/synthetic/re100/).
-        solver_result: Dict returned by SpectralNSSolver.solve().
-        tracer: (N, N, T) tracer array, or None.
-        Re: Reynolds number.
+        solver_result: Dict returned by a solver's solve() method
+            (standardized format with 'velocity_components', 'coordinates', etc.).
+        tracer: Passive tracer array, shape (*spatial, T), or None.
+        Re: Reynolds number. If None, read from solver_result.
         domain_size: Physical domain side length.
 
     Returns:
@@ -328,20 +329,91 @@ def save_ground_truth(
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / "ground_truth.npz"
 
-    save_dict = {
-        "u": solver_result["u"],
-        "v": solver_result["v"],
-        "omega": solver_result["omega"],
-        "x": solver_result["x"],
-        "y": solver_result["y"],
-        "t": solver_result["t"],
-        "Re": np.float64(Re),
-        "nu": np.float64(1.0 / Re),
-        "domain_size": np.float64(domain_size),
-        "spatial_dim": np.int64(2),
-    }
+    vel_comps = solver_result["velocity_components"]
+    coords = solver_result["coordinates"]
+    spatial_dim = solver_result.get("spatial_dim", len(vel_comps))
+    if Re is None:
+        Re = solver_result.get("Re", 100.0)
+
+    save_dict: dict[str, np.ndarray] = {}
+
+    # Velocity components: velocity_0, velocity_1, [velocity_2]
+    for i, vc in enumerate(vel_comps):
+        save_dict[f"velocity_{i}"] = vc
+
+    # Coordinates: coord_0, coord_1, [coord_2]
+    for i, c in enumerate(coords):
+        save_dict[f"coord_{i}"] = c
+
+    # Time and metadata
+    save_dict["time"] = solver_result["time"]
+    save_dict["spatial_dim"] = np.int64(spatial_dim)
+    save_dict["Re"] = np.float64(Re)
+    save_dict["nu"] = np.float64(1.0 / Re)
+    save_dict["domain_size"] = np.float64(domain_size)
+
+    # Optional fields
+    if "omega" in solver_result:
+        save_dict["omega"] = solver_result["omega"]
     if tracer is not None:
         save_dict["tracer"] = tracer
 
     np.savez(path, **save_dict)
     return path
+
+
+def load_ground_truth(path: str | Path) -> dict:
+    """Load ground-truth NPZ file, handling both old and new key formats.
+
+    Old format keys: u, v, x, y, t, omega, Re, nu, domain_size, spatial_dim
+    New format keys: velocity_0, velocity_1, coord_0, coord_1, time, ...
+
+    Returns:
+        Dict with standardized keys:
+            'velocity_components': list of D arrays, each (*spatial, T)
+            'coordinates':         list of D 1D arrays
+            'time':                1D time array
+            'spatial_dim':         int
+            'Re':                  float
+            'nu':                  float
+            'domain_size':         float
+            'omega':               vorticity array (if present)
+            'tracer':              tracer array (if present)
+    """
+    path = Path(path)
+    data = dict(np.load(path, allow_pickle=False))
+
+    if "velocity_0" in data:
+        # New standardized format
+        spatial_dim = int(data["spatial_dim"])
+        velocity_components = [data[f"velocity_{i}"] for i in range(spatial_dim)]
+        coordinates = [data[f"coord_{i}"] for i in range(spatial_dim)]
+        time = data["time"]
+    elif "u" in data:
+        # Old format — remap
+        spatial_dim = int(data.get("spatial_dim", 2))
+        velocity_components = [data["u"], data["v"]]
+        if spatial_dim == 3 and "w" in data:
+            velocity_components.append(data["w"])
+        coordinates = [data["x"], data["y"]]
+        if spatial_dim == 3 and "z" in data:
+            coordinates.append(data["z"])
+        time = data["t"]
+    else:
+        raise ValueError(f"Unrecognized ground truth format in {path}")
+
+    result: dict = {
+        "velocity_components": velocity_components,
+        "coordinates": coordinates,
+        "time": time,
+        "spatial_dim": spatial_dim,
+        "Re": float(data["Re"]),
+        "nu": float(data["nu"]),
+        "domain_size": float(data["domain_size"]),
+    }
+    if "omega" in data:
+        result["omega"] = data["omega"]
+    if "tracer" in data:
+        result["tracer"] = data["tracer"]
+
+    return result

@@ -164,11 +164,15 @@ def main():
     args = parser.parse_args()
 
     # Load ground truth
-    data = np.load(f"{args.data_dir}/re{args.re}/ground_truth.npz")
-    u_gt, v_gt, omega_gt = data["u"], data["v"], data["omega"]
-    t = data["t"]
-    domain_size = float(data["domain_size"])
-    nu_true = float(data["nu"])
+    from videopde.utils.synthetic_renderer import load_ground_truth
+
+    data = load_ground_truth(f"{args.data_dir}/re{args.re}/ground_truth.npz")
+    vel_comps = data["velocity_components"]
+    u_gt, v_gt = vel_comps[0], vel_comps[1]
+    omega_gt = data["omega"]
+    t = data["time"]
+    domain_size = data["domain_size"]
+    nu_true = data["nu"]
     N = u_gt.shape[0]
     T = len(t)
 

@@ -3,11 +3,12 @@
 Manages model creation, training data generation (noise augmentation),
 training loop with Adam + ReduceLROnPlateau, and numpy inference.
 
-NOTE on 3D+T: The current architecture uses Conv3d which handles 2D+T
-perfectly (x, y, t as three spatial-like dimensions). For 3D+T, the
-input would be (B, 3, Nx, Ny, Nz, T) — a 4D volume. Since PyTorch
-has no Conv4d, extending to 3D+T will require architectural changes
-(e.g., factored 3D+1D convolutions, treating time as batch, etc.).
+Supports three architectures:
+    - 'unet': PhysicsDenoiserUNet with Conv3d (for 2D+T: x, y, t as 3 dims)
+    - 'factored_3d': SpatioTemporalDenoiser3D (spatial 3D U-Net + temporal 1D conv)
+    - 'slice_3d': SliceDenoiser3D (multi-axis 2D slicing with existing U-Net)
+
+For 3D+T data, optional spatial patch cropping (crop_size) manages GPU memory.
 """
 
 from __future__ import annotations
@@ -20,7 +21,12 @@ import numpy as np
 import torch
 
 from videopde.denoiser.losses import PhysicsAwareLoss
-from videopde.denoiser.unet import PhysicsDenoiserUNet, SimpleConvDenoiser
+from videopde.denoiser.unet import (
+    PhysicsDenoiserUNet,
+    SimpleConvDenoiser,
+    SliceDenoiser3D,
+    SpatioTemporalDenoiser3D,
+)
 
 if TYPE_CHECKING:
     from videopde.config import PipelineConfig
@@ -52,18 +58,46 @@ class DenoiserTrainer:
 
         spatial_dim = config.data.spatial_dim
         dc = config.denoiser
+        arch = dc.architecture
 
-        # Create model
-        if model_type == "unet":
-            self.model = PhysicsDenoiserUNet(
-                in_channels=spatial_dim,
-                base_channels=dc.base_channels,
-                num_levels=dc.num_levels,
-            ).to(self.device)
+        # Create model based on architecture and spatial dimension
+        if spatial_dim == 2:
+            # 2D+T: always use Conv3d-based models (unchanged path)
+            if model_type == "unet":
+                self.model = PhysicsDenoiserUNet(
+                    in_channels=spatial_dim,
+                    base_channels=dc.base_channels,
+                    num_levels=dc.num_levels,
+                ).to(self.device)
+            else:
+                self.model = SimpleConvDenoiser(
+                    in_channels=spatial_dim,
+                ).to(self.device)
+        elif spatial_dim == 3:
+            # 3D+T: select architecture
+            if arch == "factored_3d":
+                self.model = SpatioTemporalDenoiser3D(
+                    in_channels=spatial_dim,
+                    base_channels=dc.base_channels,
+                    num_levels=dc.num_levels,
+                ).to(self.device)
+            elif arch == "slice_3d":
+                self.model = SliceDenoiser3D(
+                    in_channels=spatial_dim,
+                    base_channels=dc.base_channels,
+                    num_levels=dc.num_levels,
+                ).to(self.device)
+            elif arch == "unet":
+                raise ValueError(
+                    "architecture='unet' cannot handle 3D+T data (Conv3d needs "
+                    "5D input, but 3D+T is 6D). Use 'factored_3d' or 'slice_3d'."
+                )
+            else:
+                raise ValueError(f"Unknown denoiser architecture: {arch!r}")
         else:
-            self.model = SimpleConvDenoiser(
-                in_channels=spatial_dim,
-            ).to(self.device)
+            raise ValueError(f"spatial_dim must be 2 or 3, got {spatial_dim}")
+
+        self._spatial_dim = spatial_dim
 
         # Grid spacings from domain geometry
         grid_res = config.extraction.grid_resolution
@@ -171,6 +205,36 @@ class DenoiserTrainer:
         )
 
     # ------------------------------------------------------------------
+    # Spatial cropping for 3D memory management
+    # ------------------------------------------------------------------
+
+    def _random_crop_3d(
+        self,
+        noisy: torch.Tensor,
+        clean: torch.Tensor,
+        crop_size: int,
+        rng: np.random.Generator,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Random spatial crop for 3D+T training tensors.
+
+        Args:
+            noisy: (B, D, Nx, Ny, Nz, T) tensor.
+            clean: (B, D, Nx, Ny, Nz, T) tensor.
+            crop_size: Spatial crop size (same for all 3 dims).
+            rng: Numpy random generator for reproducible crop location.
+
+        Returns:
+            Cropped (noisy, clean) each (B, D, crop_size, crop_size, crop_size, T).
+        """
+        Nx, Ny, Nz = noisy.shape[2], noisy.shape[3], noisy.shape[4]
+        cx = int(rng.integers(0, Nx - crop_size + 1))
+        cy = int(rng.integers(0, Ny - crop_size + 1))
+        cz = int(rng.integers(0, Nz - crop_size + 1))
+        noisy_crop = noisy[:, :, cx:cx+crop_size, cy:cy+crop_size, cz:cz+crop_size, :]
+        clean_crop = clean[:, :, cx:cx+crop_size, cy:cy+crop_size, cz:cz+crop_size, :]
+        return noisy_crop.contiguous(), clean_crop.contiguous()
+
+    # ------------------------------------------------------------------
     # Training loop
     # ------------------------------------------------------------------
 
@@ -198,6 +262,10 @@ class DenoiserTrainer:
             noise_levels = self.config.denoiser.noise_levels
 
         num_epochs = self.config.denoiser.num_epochs
+        crop_size = self.config.denoiser.crop_size
+        use_crop = self._spatial_dim == 3 and crop_size > 0
+        crop_rng = np.random.default_rng(seed + 999) if use_crop else None
+
         self.model.train()
         history: dict[str, list[float]] = defaultdict(list)
 
@@ -206,6 +274,10 @@ class DenoiserTrainer:
             noisy, clean = self.prepare_training_data(
                 clean_velocity, noise_levels, seed=seed + epoch
             )
+
+            # Optional spatial cropping for 3D memory management
+            if use_crop:
+                noisy, clean = self._random_crop_3d(noisy, clean, crop_size, crop_rng)
 
             self.optimizer.zero_grad()
             denoised = self.model(noisy)

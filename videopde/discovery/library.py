@@ -301,30 +301,45 @@ class CandidateLibrary:
     ) -> tuple[np.ndarray, np.ndarray, list[str]]:
         """Build candidate library for the vorticity equation.
 
-        Targets ∂ω/∂t.  For 2D incompressible NS the vorticity equation
-        is ∂ω/∂t = -(u·∇)ω + ν∇²ω — no pressure gradient, so SINDy
-        can recover the full equation from data.
+        2D: scalar ω, targets ∂ω/∂t.  Library includes advection and
+            diffusion terms.  Returns (M, K), (M, 1), feature_names.
+
+        3D: vector ω = (ω_x, ω_y, ω_z), targets ∂ω_i/∂t for each
+            component.  Library includes advection, vortex stretching
+            (ω·∇)u_i, and diffusion.  Returns (M, K), (M, 3),
+            feature_names.  The same shared library is used for all
+            three equations; STLSQ discovers the active terms per component.
 
         Requires velocity_dict to contain:
             'velocity': (*spatial, T, D) — velocity field
         Optionally:
-            'omega': (*spatial, T)      — vorticity (computed from
-                                           velocity via curl if absent)
+            'omega': (*spatial, T)      — vorticity (2D only; computed
+                                           from velocity via curl if absent)
             'dt': float                 — time step
 
         Args:
             velocity_dict: Data dict (see above).
-            grid_spacings: (dx, dy) spatial grid spacings.
+            grid_spacings: Grid spacing per spatial dim, e.g. (dx, dy)
+                for 2D or (dx, dy, dz) for 3D.
             fd_operators: Pre-built FD ops (created if None).
 
         Returns:
             theta:   (M, K) library matrix.
-            domegadt: (M, 1) time derivative of vorticity.
+            domegadt: (M, 1) for 2D or (M, 3) for 3D — time derivative targets.
             feature_names: K term names.
         """
-        velocity = velocity_dict["velocity"]  # (*spatial, T, D)
         spatial_dim = len(grid_spacings)
         self._spatial_dim = spatial_dim
+
+        if spatial_dim == 3:
+            return self._build_vorticity_3d(
+                velocity_dict, grid_spacings, fd_operators
+            )
+
+        # ==============================================================
+        # 2D path — unchanged
+        # ==============================================================
+        velocity = velocity_dict["velocity"]  # (*spatial, T, D)
         spatial_shape = velocity.shape[:spatial_dim]
         T = velocity.shape[spatial_dim]
         D = velocity.shape[-1]
@@ -422,6 +437,157 @@ class CandidateLibrary:
                     columns.append(
                         (name, flat_comps[j] * flat_omega_derivs[dkey])
                     )
+
+        feature_names = [name for name, _ in columns]
+        theta = np.column_stack([col for _, col in columns])
+
+        return theta, domegadt, feature_names
+
+    # ------------------------------------------------------------------
+    # 3D vorticity library (with vortex stretching)
+    # ------------------------------------------------------------------
+
+    def _build_vorticity_3d(
+        self,
+        velocity_dict: dict[str, np.ndarray],
+        grid_spacings: Sequence[float],
+        fd_operators: FiniteDifferenceOperators | None = None,
+    ) -> tuple[np.ndarray, np.ndarray, list[str]]:
+        """Build 3D vorticity library with vortex stretching.
+
+        The 3D vorticity equation is:
+            ∂ω_i/∂t = -(u·∇)ω_i + (ω·∇)u_i + ν∇²ω_i
+
+        The (ω·∇)u term is vortex stretching — unique to 3D and
+        responsible for the turbulent energy cascade.
+
+        A shared library is built for all three vorticity components.
+        Each equation's STLSQ regression discovers its active terms.
+        """
+        velocity = velocity_dict["velocity"]  # (Nx, Ny, Nz, T, 3)
+        spatial_shape = velocity.shape[:3]
+        T = velocity.shape[3]
+
+        if fd_operators is None:
+            fd_operators = FiniteDifferenceOperators(*grid_spacings)
+
+        dt = velocity_dict.get("dt", 1.0)
+        axis_names = _AXIS_NAMES[:3]
+        comp_names = _COMP_NAMES[:3]
+        omega_names = ["omega_x", "omega_y", "omega_z"]
+
+        # --- Compute 3D vorticity via curl ---
+        omega_full: list[np.ndarray] = [
+            np.zeros((*spatial_shape, T)) for _ in range(3)
+        ]
+        for t_idx in range(T):
+            u_t = velocity[..., t_idx, 0]
+            v_t = velocity[..., t_idx, 1]
+            w_t = velocity[..., t_idx, 2]
+            ox, oy, oz = fd_operators.curl(u_t, v_t, w_t)
+            omega_full[0][..., t_idx] = ox
+            omega_full[1][..., t_idx] = oy
+            omega_full[2][..., t_idx] = oz
+
+        # --- Time derivatives (central differences) ---
+        time_axis = 3
+        T_inner = T - 2
+        domegadt_comps: list[np.ndarray] = []
+        for omega_i in omega_full:
+            domegadt_i = (
+                np.take(omega_i, range(2, T), axis=time_axis)
+                - np.take(omega_i, range(0, T - 2), axis=time_axis)
+            ) / (2.0 * dt)
+            domegadt_comps.append(domegadt_i)
+
+        # --- Interior fields ---
+        omega_inner = [
+            np.take(o, range(1, T - 1), axis=time_axis) for o in omega_full
+        ]
+        vel_inner = np.take(velocity, range(1, T - 1), axis=time_axis)
+        comp_fields = [vel_inner[..., d] for d in range(3)]
+
+        # --- Flatten ---
+        M = int(np.prod(spatial_shape)) * T_inner
+        flat_omega = [o.reshape(M) for o in omega_inner]
+        flat_comps = [c.reshape(M) for c in comp_fields]
+        domegadt = np.column_stack([d.reshape(M) for d in domegadt_comps])
+
+        # --- Spatial derivatives of ALL omega components ---
+        flat_omega_derivs: dict[str, np.ndarray] = {}
+        for i, oname in enumerate(omega_names):
+            if self.deriv_order >= 1:
+                for ax, aname in enumerate(axis_names):
+                    key = f"d{oname}/d{aname}"
+                    flat_omega_derivs[key] = fd_operators.partial(
+                        omega_inner[i], ax, order=1
+                    ).reshape(M)
+
+            if self.deriv_order >= 2:
+                for ax, aname in enumerate(axis_names):
+                    key = f"d2{oname}/d{aname}2"
+                    flat_omega_derivs[key] = fd_operators.partial(
+                        omega_inner[i], ax, order=2
+                    ).reshape(M)
+                for j in range(3):
+                    for k in range(j + 1, 3):
+                        key = f"d2{oname}/d{axis_names[j]}d{axis_names[k]}"
+                        first = fd_operators.partial(omega_inner[i], j, order=1)
+                        flat_omega_derivs[key] = fd_operators.partial(
+                            first, k, order=1
+                        ).reshape(M)
+
+        # --- Spatial derivatives of velocity (for stretching) ---
+        flat_vel_derivs: dict[str, np.ndarray] = {}
+        for i, cname in enumerate(comp_names):
+            for ax, aname in enumerate(axis_names):
+                key = f"d{cname}/d{aname}"
+                flat_vel_derivs[key] = fd_operators.partial(
+                    comp_fields[i], ax, order=1
+                ).reshape(M)
+
+        # --- Build columns ---
+        columns: list[tuple[str, np.ndarray]] = []
+
+        # Constant
+        columns.append(("1", np.ones(M)))
+
+        # Polynomial in omega components
+        if self.poly_degree >= 1:
+            for i, oname in enumerate(omega_names):
+                columns.append((oname, flat_omega[i]))
+        if self.poly_degree >= 2:
+            for combo in combinations_with_replacement(range(3), 2):
+                name_parts = [omega_names[c] for c in combo]
+                col = np.ones(M)
+                for c in combo:
+                    col = col * flat_omega[c]
+                columns.append((_format_monomial(name_parts), col))
+
+        # Derivatives of omega components
+        for key in sorted(flat_omega_derivs.keys(), key=_deriv_sort_key_omega):
+            columns.append((key, flat_omega_derivs[key]))
+
+        # Advection: u_j * ∂ω_i/∂x_j for each vorticity component
+        if self.include_advection:
+            for i, oname in enumerate(omega_names):
+                for j in range(3):
+                    dkey = f"d{oname}/d{axis_names[j]}"
+                    if dkey in flat_omega_derivs:
+                        name = f"{comp_names[j]}*d{oname}/d{axis_names[j]}"
+                        columns.append(
+                            (name, flat_comps[j] * flat_omega_derivs[dkey])
+                        )
+
+            # Vortex stretching: ω_j * ∂u_i/∂x_j for each velocity component
+            for i, cname in enumerate(comp_names):
+                for j in range(3):
+                    dkey = f"d{cname}/d{axis_names[j]}"
+                    if dkey in flat_vel_derivs:
+                        name = f"{omega_names[j]}*d{cname}/d{axis_names[j]}"
+                        columns.append(
+                            (name, flat_omega[j] * flat_vel_derivs[dkey])
+                        )
 
         feature_names = [name for name, _ in columns]
         theta = np.column_stack([col for _, col in columns])
@@ -537,13 +703,9 @@ def get_vorticity_ns_ground_truth(
 ) -> tuple[dict[str, dict[str, float]], np.ndarray]:
     """Ground-truth for the NS *vorticity* equation.
 
-    ∂ω/∂t = -(u·∇)ω + ν∇²ω
-
-    Active terms:
-        (u.grad)omega  — coefficient -1
-        d2omega/dx2    — coefficient ν = 1/Re
-        d2omega/dy2    — coefficient ν = 1/Re
-        (d2omega/dz2   — coefficient ν, for 3D)
+    2D: ∂ω/∂t = -(u·∇)ω + ν∇²ω
+    3D: ∂ω_i/∂t = -(u·∇)ω_i + (ω·∇)u_i + ν∇²ω_i
+        The (ω·∇)u term is vortex stretching (unique to 3D).
 
     Args:
         spatial_dim: 2 or 3.
@@ -551,28 +713,59 @@ def get_vorticity_ns_ground_truth(
         feature_names: From build_vorticity().
 
     Returns:
-        gt_terms:  {'domega/dt': {term: coeff, ...}}
-        gt_coefficients: (1, K) array.
+        gt_terms:  Dict mapping equation labels to {term: coeff} dicts.
+            2D: {'domega/dt': {...}}
+            3D: {'domega_x/dt': {...}, 'domega_y/dt': {...}, 'domega_z/dt': {...}}
+        gt_coefficients: (N_eq, K) array.  N_eq=1 for 2D, 3 for 3D.
     """
     nu = 1.0 / Re
     K = len(feature_names)
     axis_names = _AXIS_NAMES[:spatial_dim]
-
-    terms: dict[str, float] = {}
     comp_names = _COMP_NAMES[:spatial_dim]
-    # Individual advection components: u*∂ω/∂x = -1, v*∂ω/∂y = -1
-    for j, (cname, aname) in enumerate(zip(comp_names, axis_names)):
-        terms[f"{cname}*domega/d{aname}"] = -1.0
-    # Laplacian: ν for each ∂²ω/∂x_i²
-    for aname in axis_names:
-        terms[f"d2omega/d{aname}2"] = nu
 
-    gt_coefficients = np.zeros((1, K))
-    for fname, coeff in terms.items():
-        if fname in feature_names:
-            gt_coefficients[0, feature_names.index(fname)] = coeff
+    if spatial_dim == 2:
+        # --- 2D: scalar vorticity, unchanged ---
+        terms: dict[str, float] = {}
+        for j, (cname, aname) in enumerate(zip(comp_names, axis_names)):
+            terms[f"{cname}*domega/d{aname}"] = -1.0
+        for aname in axis_names:
+            terms[f"d2omega/d{aname}2"] = nu
 
-    return {"domega/dt": terms}, gt_coefficients
+        gt_coefficients = np.zeros((1, K))
+        for fname, coeff in terms.items():
+            if fname in feature_names:
+                gt_coefficients[0, feature_names.index(fname)] = coeff
+
+        return {"domega/dt": terms}, gt_coefficients
+
+    # --- 3D: vector vorticity with stretching ---
+    omega_names = ["omega_x", "omega_y", "omega_z"]
+    gt_terms: dict[str, dict[str, float]] = {}
+    gt_coefficients = np.zeros((3, K))
+
+    for i, oname in enumerate(omega_names):
+        eq_label = f"d{oname}/dt"
+        terms_i: dict[str, float] = {}
+
+        # Advection: -1 × u_j × ∂ω_i/∂x_j
+        for j in range(3):
+            terms_i[f"{comp_names[j]}*d{oname}/d{axis_names[j]}"] = -1.0
+
+        # Vortex stretching: +1 × ω_j × ∂u_i/∂x_j
+        for j in range(3):
+            terms_i[f"{omega_names[j]}*d{comp_names[i]}/d{axis_names[j]}"] = 1.0
+
+        # Diffusion: ν × ∂²ω_i/∂x_j²
+        for aname in axis_names:
+            terms_i[f"d2{oname}/d{aname}2"] = nu
+
+        gt_terms[eq_label] = terms_i
+
+        for fname, coeff in terms_i.items():
+            if fname in feature_names:
+                gt_coefficients[i, feature_names.index(fname)] = coeff
+
+    return gt_terms, gt_coefficients
 
 
 def _deriv_sort_key(name: str) -> tuple[int, int, str]:

@@ -221,8 +221,18 @@ class ValidationPINN:
 
         # Velocity output indices: which network outputs are velocity (u,v,[w])
         # for IC matching and prediction comparison against ground truth.
+        # For vorticity-form equations, u/v/w are auxiliary fields detected
+        # from advection terms. If not present (e.g. pure diffusion test),
+        # fall back to equation components.
         vel_names = ["u", "v", "w"][:spatial_dim]
-        self._vel_indices = [self._output_names.index(vn) for vn in vel_names]
+        self._vel_indices = [
+            self._output_names.index(vn)
+            for vn in vel_names
+            if vn in self._output_names
+        ]
+        if not self._vel_indices:
+            # Fallback: use equation components for IC/prediction
+            self._vel_indices = list(range(self.D))
         self.D_vel = len(self._vel_indices)
 
         self.network = SirenNetwork(

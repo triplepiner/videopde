@@ -67,15 +67,17 @@ def main():
     cfg.denoiser.noise_levels = (0.05, 0.1, 0.15, 0.2)
 
     # Load ground truth velocity
-    data_path = Path(args.data_dir) / f"re{args.re}" / "ground_truth.npz"
-    data = np.load(data_path)
-    u, v = data["u"], data["v"]
-    velocity = np.stack([u, v], axis=-1)  # (N, N, T, 2)
+    from videopde.utils.synthetic_renderer import load_ground_truth
 
-    dt = float(data["t"][1] - data["t"][0])
-    domain_size = float(data["domain_size"])
-    N = u.shape[0]
-    T = u.shape[2]
+    data_path = Path(args.data_dir) / f"re{args.re}" / "ground_truth.npz"
+    data = load_ground_truth(data_path)
+    vel_comps = data["velocity_components"]
+    velocity = np.stack(vel_comps, axis=-1)  # (*spatial, T, D)
+
+    dt = float(data["time"][1] - data["time"][0])
+    domain_size = data["domain_size"]
+    N = vel_comps[0].shape[0]
+    T = vel_comps[0].shape[-1]
 
     # Update config to match actual data
     cfg.data.grid_resolution = (N, N)

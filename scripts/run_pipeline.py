@@ -110,32 +110,35 @@ class StageTimer:
 
 def stage_load_data(args: PipelineArgs, cfg):
     """STAGE 1: Load config and data."""
-    from videopde.config import load_config
+    from videopde.utils.synthetic_renderer import load_ground_truth
 
-    # Find data directory
+    # Find data directory — 3D data uses '3d_re{Re}' prefix
     data_dir = Path(cfg.data.data_dir)
-    re_str = f"re{int(cfg.data.reynolds_number)}"
+    re_int = int(cfg.data.reynolds_number)
+    if cfg.data.spatial_dim == 3:
+        re_str = f"3d_re{re_int}"
+    else:
+        re_str = f"re{re_int}"
     gt_path = data_dir / re_str / "ground_truth.npz"
 
     if not gt_path.exists():
+        dim_flag = f" --spatial-dim {cfg.data.spatial_dim}" if cfg.data.spatial_dim == 3 else ""
         raise FileNotFoundError(
             f"Ground truth not found: {gt_path}\n"
-            f"Run: python scripts/generate_synthetic.py --reynolds {int(cfg.data.reynolds_number)}"
+            f"Run: python scripts/generate_synthetic.py --re {re_int}{dim_flag}"
         )
 
-    data = dict(np.load(gt_path))
-    # Convert 0-d arrays to scalars
-    for k in ["Re", "nu", "domain_size", "spatial_dim"]:
-        if k in data:
-            data[k] = float(data[k]) if k != "spatial_dim" else int(data[k])
+    data = load_ground_truth(gt_path)
 
-    u, v = data["u"], data["v"]
-    print(f"  Grid:       {u.shape[0]}x{u.shape[1]}")
-    print(f"  Timesteps:  {u.shape[2]}")
+    vel_comps = data["velocity_components"]
+    u = vel_comps[0]
+    grid_str = "x".join(str(s) for s in u.shape[:-1])
+    print(f"  Grid:       {grid_str}")
+    print(f"  Timesteps:  {u.shape[-1]}")
     print(f"  Re:         {data['Re']:.0f}")
     print(f"  nu:         {data['nu']:.6f}")
     print(f"  Domain:     {data['domain_size']:.4f}")
-    energy = 0.5 * np.mean(u**2 + v**2)
+    energy = 0.5 * np.mean(sum(vc**2 for vc in vel_comps))
     print(f"  Mean KE:    {energy:.6f}")
 
     return data
@@ -143,12 +146,11 @@ def stage_load_data(args: PipelineArgs, cfg):
 
 def stage_extraction(args: PipelineArgs, cfg, data: dict):
     """STAGE 3: Velocity extraction (oracle or from trajectories)."""
-    u, v = data["u"], data["v"]  # (N, N, T)
-    T = u.shape[-1]
+    vel_comps = data["velocity_components"]  # list of (*spatial, T) arrays
 
     if args.oracle or args.skip_reconstruction:
         # Oracle mode: use GT directly, stack to (*spatial, T, D)
-        velocity = np.stack([u, v], axis=-1)  # (N, N, T, 2)
+        velocity = np.stack(vel_comps, axis=-1)
         print(f"  Oracle mode: using ground-truth velocity {velocity.shape}")
     else:
         raise NotImplementedError(
@@ -178,11 +180,14 @@ def stage_denoising(args: PipelineArgs, cfg, velocity: np.ndarray, clean_velocit
         from scipy.ndimage import gaussian_filter
         sigma = args.gaussian_blur_sigma
         denoised = np.zeros_like(velocity)
-        for t_idx in range(velocity.shape[2]):
-            for d_idx in range(velocity.shape[3]):
-                denoised[:, :, t_idx, d_idx] = gaussian_filter(
-                    velocity[:, :, t_idx, d_idx], sigma=sigma
-                )
+        T = velocity.shape[-2]
+        D = velocity.shape[-1]
+        spatial_dim = cfg.data.spatial_dim
+        for t_idx in range(T):
+            for d_idx in range(D):
+                # Build index for (*spatial, t_idx, d_idx)
+                slc = tuple([slice(None)] * spatial_dim) + (t_idx, d_idx)
+                denoised[slc] = gaussian_filter(velocity[slc], sigma=sigma)
         print(f"  Gaussian blur (sigma={sigma})")
         return denoised
 
@@ -213,8 +218,8 @@ def stage_discovery(args: PipelineArgs, cfg, velocity: np.ndarray, data: dict):
     nu = data["nu"]
     domain_size = data["domain_size"]
     N = velocity.shape[0]
-    T = velocity.shape[2]
-    dt_data = float(data["t"][1] - data["t"][0])
+    T = velocity.shape[-2]
+    dt_data = float(data["time"][1] - data["time"][0])
     dx = domain_size / N
 
     dc = cfg.discovery
@@ -231,18 +236,24 @@ def stage_discovery(args: PipelineArgs, cfg, velocity: np.ndarray, data: dict):
         # Transpose omega from (N, N, T) to match velocity's inner T dim
         vel_dict["omega"] = data["omega"]
 
+    spatial_dim = cfg.data.spatial_dim
+    spacings = tuple(dx for _ in range(spatial_dim))
+
     if args.vorticity_form:
         print("  Building vorticity-form library...")
         theta, domegadt, feature_names = lib.build_vorticity(
-            vel_dict, (dx, dx)
+            vel_dict, spacings
         )
-        target = domegadt  # (M, 1)
-        component_names = ["omega"]
+        target = domegadt  # (M, 1) for 2D, (M, 3) for 3D
+        if spatial_dim == 2:
+            component_names = ["omega"]
+        else:
+            component_names = ["omega_x", "omega_y", "omega_z"]
     else:
         print("  Building velocity-form library...")
-        theta, dudt, feature_names = lib.build(vel_dict, (dx, dx))
+        theta, dudt, feature_names = lib.build(vel_dict, spacings)
         target = dudt  # (M, D)
-        component_names = ["u", "v"]
+        component_names = ["u", "v", "w"][:spatial_dim]
 
     print(f"  Library: {theta.shape[0]} samples, {theta.shape[1]} terms")
     print(f"  Features: {feature_names}")
@@ -274,7 +285,7 @@ def stage_discovery(args: PipelineArgs, cfg, velocity: np.ndarray, data: dict):
             eq = discoverer.discover_ensemble(theta_sub, rhs, feature_names, cname)
         elif args.sindy_method == "weak":
             eq = discoverer.discover_weak_sindy(
-                velocity, (dx, dx), dt_data, feature_names,
+                velocity, spacings, dt_data, feature_names,
                 component_idx=d_idx, component_name=cname,
             )
         else:
@@ -321,10 +332,11 @@ def stage_validation(args: PipelineArgs, cfg, equations, data: dict):
     """STAGE 6: PINN validation."""
     from videopde.validation.compare import PipelineValidator
 
-    velocity = np.stack([data["u"], data["v"]], axis=-1)  # (N, N, T, 2)
+    vel_comps = data["velocity_components"]
+    velocity = np.stack(vel_comps, axis=-1)  # (*spatial, T, D)
     domain_size = data["domain_size"]
     N = velocity.shape[0]
-    dt_data = float(data["t"][1] - data["t"][0])
+    dt_data = float(data["time"][1] - data["time"][0])
     dx = domain_size / N
 
     device = args.device or cfg.device
@@ -337,9 +349,12 @@ def stage_validation(args: PipelineArgs, cfg, equations, data: dict):
         device=device,
     )
 
+    spatial_dim = cfg.data.spatial_dim
+    spacings = tuple(dx for _ in range(spatial_dim))
+
     report = validator.validate(
         velocity_field=velocity,
-        grid_spacings=(dx, dx),
+        grid_spacings=spacings,
         dt=dt_data,
     )
 
@@ -447,6 +462,7 @@ def main() -> None:
 
     print(f"VideoPDE Pipeline — {cfg.experiment_name}")
     print(f"  Config: {args.config}")
+    print(f"  Spatial: {cfg.data.spatial_dim}D")
     print(f"  Device: {cfg.device}")
     print(f"  Seed:   {cfg.seed}")
 
@@ -490,7 +506,7 @@ def main() -> None:
         return
 
     # --- STAGE 4: Denoising ---
-    clean_velocity = np.stack([data["u"], data["v"]], axis=-1)
+    clean_velocity = np.stack(data["velocity_components"], axis=-1)
     with StageTimer("Stage 4: Denoising", args.quiet) as st:
         try:
             velocity = stage_denoising(args, cfg, velocity, clean_velocity)

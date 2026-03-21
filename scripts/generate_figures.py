@@ -343,6 +343,114 @@ def fig_ensemble_confidence(output_dir: Path, results: dict, dpi: int):
 # ======================================================================
 
 
+def fig_3d_velocity_slices(output_dir: Path, dpi: int):
+    """Fig 7: 2D slices through the 3D velocity volume."""
+    import matplotlib.pyplot as plt
+
+    gt_path = Path("data/synthetic/3d_re100/ground_truth.npz")
+    if not gt_path.exists():
+        print("  No 3D Re=100 data — skipping")
+        return
+
+    from videopde.utils.synthetic_renderer import load_ground_truth
+    data = load_ground_truth(gt_path)
+    vc = data["velocity_components"]
+    u, v, w = vc[0], vc[1], vc[2]
+    Nx, Ny, Nz, T = u.shape
+    t_mid = T // 2
+
+    fig, axes = plt.subplots(2, 3, figsize=(12, 7))
+
+    # Row 1: xy-plane at z=Nz/2
+    z_mid = Nz // 2
+    panels_top = [
+        (u[:, :, z_mid, t_mid], f"u (z={z_mid})"),
+        (v[:, :, z_mid, t_mid], f"v (z={z_mid})"),
+        (w[:, :, z_mid, t_mid], f"w (z={z_mid})"),
+    ]
+    # Row 2: xz-plane at y=Ny/2
+    y_mid = Ny // 2
+    panels_bot = [
+        (u[:, y_mid, :, t_mid], f"u (y={y_mid})"),
+        (v[:, y_mid, :, t_mid], f"v (y={y_mid})"),
+        (w[:, y_mid, :, t_mid], f"w (y={y_mid})"),
+    ]
+
+    for ax, (field, title) in zip(axes[0], panels_top):
+        vmax = max(abs(field.min()), abs(field.max())) or 1.0
+        im = ax.imshow(field.T, origin="lower", cmap="RdBu_r", vmin=-vmax, vmax=vmax)
+        ax.set_title(title, fontsize=10)
+        ax.set_xlabel("x"); ax.set_ylabel("y")
+        plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+
+    for ax, (field, title) in zip(axes[1], panels_bot):
+        vmax = max(abs(field.min()), abs(field.max())) or 1.0
+        im = ax.imshow(field.T, origin="lower", cmap="RdBu_r", vmin=-vmax, vmax=vmax)
+        ax.set_title(title, fontsize=10)
+        ax.set_xlabel("x"); ax.set_ylabel("z")
+        plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+
+    fig.suptitle(f"3D Velocity Slices (Re=100, t={t_mid})", fontsize=12)
+    fig.tight_layout()
+    save_fig(fig, output_dir, "3d_velocity_slices", dpi)
+
+
+def fig_vortex_stretching(output_dir: Path, dpi: int):
+    """Fig 8: Vortex stretching vs advection magnitude over time."""
+    import matplotlib.pyplot as plt
+
+    gt_path = Path("data/synthetic/3d_re100/ground_truth.npz")
+    if not gt_path.exists():
+        print("  No 3D Re=100 data — skipping")
+        return
+
+    from videopde.utils.synthetic_renderer import load_ground_truth
+    from videopde.utils.derivatives import FiniteDifferenceOperators
+
+    data = load_ground_truth(gt_path)
+    vc = data["velocity_components"]
+    u, v, w = vc[0], vc[1], vc[2]
+    coords = data["coordinates"]
+    dx = float(coords[0][1] - coords[0][0])
+    Nx, Ny, Nz, T = u.shape
+
+    ops = FiniteDifferenceOperators(dx, dx, dx)
+
+    adv_mag = np.zeros(T)
+    stretch_mag = np.zeros(T)
+
+    for t in range(T):
+        ut, vt, wt = u[:,:,:,t], v[:,:,:,t], w[:,:,:,t]
+        ox, oy, oz = ops.curl(ut, vt, wt)
+
+        # Advection: (u·∇)ω for ω_z component
+        doz_dx = ops.gradient(oz, 0)
+        doz_dy = ops.gradient(oz, 1)
+        doz_dz = ops.gradient(oz, 2)
+        adv = np.sqrt((ut*doz_dx)**2 + (vt*doz_dy)**2 + (wt*doz_dz)**2)
+        adv_mag[t] = adv.mean()
+
+        # Stretching: (ω·∇)w for ω_z component
+        dw_dx = ops.gradient(wt, 0)
+        dw_dy = ops.gradient(wt, 1)
+        dw_dz = ops.gradient(wt, 2)
+        stretch = np.sqrt((ox*dw_dx)**2 + (oy*dw_dy)**2 + (oz*dw_dz)**2)
+        stretch_mag[t] = stretch.mean()
+
+    t_arr = data["time"]
+
+    fig, ax = plt.subplots(figsize=(6, 4))
+    ax.plot(t_arr, adv_mag, "o-", color="#4C72B0", linewidth=2, markersize=4, label="Advection |(u·∇)ω|")
+    ax.plot(t_arr, stretch_mag, "s-", color="#C44E52", linewidth=2, markersize=4, label="Stretching |(ω·∇)u|")
+    ax.set_xlabel("Time")
+    ax.set_ylabel("Mean Magnitude")
+    ax.set_title("3D Vortex Stretching vs Advection (Re=100)")
+    ax.legend()
+
+    fig.tight_layout()
+    save_fig(fig, output_dir, "vortex_stretching", dpi)
+
+
 FIGURES = {
     "pipeline_diagram": lambda od, res, dpi: fig_pipeline_diagram(od, dpi),
     "denoising_bars": fig_denoising_bars,
@@ -350,6 +458,8 @@ FIGURES = {
     "reynolds_degradation": fig_reynolds_degradation,
     "velocity_comparison": lambda od, res, dpi: fig_velocity_comparison(od, dpi),
     "ensemble_confidence": fig_ensemble_confidence,
+    "3d_velocity_slices": lambda od, res, dpi: fig_3d_velocity_slices(od, dpi),
+    "vortex_stretching": lambda od, res, dpi: fig_vortex_stretching(od, dpi),
 }
 
 

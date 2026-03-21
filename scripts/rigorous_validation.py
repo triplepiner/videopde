@@ -143,13 +143,17 @@ def main():
     # ======================================================================
     # Load extended data (t=0 to 7.5, 150 snapshots)
     # ======================================================================
+    from videopde.utils.synthetic_renderer import load_ground_truth
+
     data_path = "data/synthetic/re100/ground_truth.npz"
-    data = np.load(data_path)
-    u_all, v_all, omega_all = data["u"], data["v"], data["omega"]
-    t_all = data["t"]
-    domain_size = float(data["domain_size"])
-    Re = float(data["Re"])
-    nu_true = float(data["nu"])
+    data = load_ground_truth(data_path)
+    vel_comps = data["velocity_components"]
+    u_all, v_all = vel_comps[0], vel_comps[1]
+    omega_all = data["omega"]
+    t_all = data["time"]
+    domain_size = data["domain_size"]
+    Re = data["Re"]
+    nu_true = data["nu"]
     N = u_all.shape[0]
     T_total = len(t_all)
     dt_data = float(t_all[1] - t_all[0])

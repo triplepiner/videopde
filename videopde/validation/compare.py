@@ -154,7 +154,10 @@ class ValidationMetrics:
     ) -> tuple[np.ndarray, np.ndarray]:
         """Kinetic energy spectrum E(k) via FFT.
 
-        For 2D: E(k) = 0.5 * Σ_{|k'|∈[k, k+dk)} |û(k')|²
+        E(k) = 0.5 * Σ_{|k'|∈[k, k+dk)} |û(k')|²
+
+        Dimension-agnostic: bins into radial rings (2D) or spherical
+        shells (3D) based on the input field's spatial shape.
 
         Args:
             velocity_field: (*spatial, D) velocity field at one timestep.
