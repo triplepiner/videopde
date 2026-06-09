@@ -1,0 +1,35 @@
+[
+  {
+    "Re": 100.0,
+    "auto_lambda": 0.009102981779915217,
+    "manual_lambda": 0.005,
+    "auto_f1": 1.0,
+    "auto_max_err": 0.0020851636953393357,
+    "manual_f1": 1.0,
+    "manual_max_err": 0.0020851636953393357,
+    "auto_equation": "domega/dt = +0.0100*d2omega/dx2 +0.0100*d2omega/dy2 -0.9984*u*domega/dx -0.9982*v*domega/dy",
+    "manual_equation": "domega/dt = +0.0100*d2omega/dx2 +0.0100*d2omega/dy2 -0.9984*u*domega/dx -0.9982*v*domega/dy"
+  },
+  {
+    "Re": 500.0,
+    "auto_lambda": 0.001757510624854793,
+    "manual_lambda": 0.001,
+    "auto_f1": 1.0,
+    "auto_max_err": 0.0003840674646404807,
+    "manual_f1": 1.0,
+    "manual_max_err": 0.0003840674646404807,
+    "auto_equation": "domega/dt = +0.0020*d2omega/dx2 +0.0020*d2omega/dy2 -0.9996*u*domega/dx -0.9996*v*domega/dy",
+    "manual_equation": "domega/dt = +0.0020*d2omega/dx2 +0.0020*d2omega/dy2 -0.9996*u*domega/dx -0.9996*v*domega/dy"
+  },
+  {
+    "Re": 1000.0,
+    "auto_lambda": 0.000868511373751353,
+    "manual_lambda": 0.0005,
+    "auto_f1": 1.0,
+    "auto_max_err": 0.04139292062659775,
+    "manual_f1": 1.0,
+    "manual_max_err": 0.04139292062659775,
+    "auto_equation": "domega/dt = +0.0010*d2omega/dx2 +0.0010*d2omega/dy2 -0.9964*u*domega/dx -0.9943*v*domega/dy",
+    "manual_equation": "domega/dt = +0.0010*d2omega/dx2 +0.0010*d2omega/dy2 -0.9964*u*domega/dx -0.9943*v*domega/dy"
+  }
+]

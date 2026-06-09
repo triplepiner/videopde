@@ -1,0 +1,24 @@
+{
+  "FD": {
+    "f1": 1.0,
+    "max_coeff_err": 0.07996579730114271,
+    "equation": "domega/dt = +0.0107*d2omega/dx2 +0.0108*d2omega/dy2 -1.0055*u*domega/dx -1.0056*v*domega/dy",
+    "coefficients": {
+      "d2omega/dx2": 0.010698183980309816,
+      "d2omega/dy2": 0.010799657973011427,
+      "u*domega/dx": -1.0054719297058523,
+      "v*domega/dy": -1.0056333333669654
+    }
+  },
+  "spectral": {
+    "f1": 1.0,
+    "max_coeff_err": 0.0020851636953393357,
+    "equation": "domega/dt = +0.0100*d2omega/dx2 +0.0100*d2omega/dy2 -0.9984*u*domega/dx -0.9982*v*domega/dy",
+    "coefficients": {
+      "d2omega/dx2": 0.009980866161354318,
+      "d2omega/dy2": 0.009979148363046607,
+      "u*domega/dx": -0.9983576271621736,
+      "v*domega/dy": -0.9981901337772723
+    }
+  }
+}
