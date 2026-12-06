@@ -44,7 +44,7 @@
   \texttt{Jorge.Herrera@mbzuai.ac.ae}
 }
 
-\date{March 2026}
+\date{December 2026}
 
 \begin{document}
 \maketitle
@@ -55,9 +55,10 @@
 \begin{abstract}
 We present \textsc{VideoPDE}, a pipeline that discovers governing partial differential equations from spatiotemporal velocity field data without assuming any prior knowledge of the underlying physics.
 Our method proceeds in four stages: (1)~dynamic scene reconstruction via 4D Gaussian Splatting to extract dense velocity fields from multi-view video, (2)~physics-aware denoising that enforces incompressibility and temporal coherence, (3)~sparse regression (SINDy) on a candidate library of differential operators to identify the active PDE terms and their coefficients, and (4)~spectral forward validation that solves the discovered equation to verify generalization.
-Evaluated on 2D incompressible Navier--Stokes flows at Reynolds numbers $\mathrm{Re} \in \{100, 500, 1000\}$, our system achieves perfect structural recovery ($\mathrm{F1}=1.00$) of the vorticity transport equation across all tested regimes, with viscosity coefficient errors below $8.4\%$.
-The method is robust to $10\%$ additive noise while maintaining perfect equation structure.
-Forward predictions using the discovered equation extend $50\%$ beyond the training window with relative $L^2$ error below $0.3\%$ and Pearson correlation exceeding $0.99999$, confirming that the recovered PDE genuinely captures the governing dynamics.
+Evaluated on 2D incompressible Navier--Stokes flows at Reynolds numbers $\mathrm{Re} \in \{100, 500, 1000\}$, our system achieves perfect structural recovery ($\mathrm{F1}=1.00$) of the vorticity transport equation across all tested regimes, and is robust to $10\%$ additive noise.
+Forward predictions using the discovered equation extend $50\%$ beyond the training window with relative $L^2$ error below $0.3\%$.
+The same pipeline, unchanged except for the candidate library, recovers the 3D Navier--Stokes vorticity equation \emph{including vortex stretching} (all 27 terms, zero spurious, $0.9\%$ mean coefficient error), the 1D viscous Burgers equation at three viscosities, and the coupled two-species FitzHugh--Nagumo reaction--diffusion system.
+Replacing finite differences with spectral derivatives is the single most effective change: it reduces 2D coefficient error $38\times$ and removes all 12 spurious terms in 3D.
 To our knowledge, this is the first system that treats the governing equation as an \emph{output} rather than an \emph{input}, closing the loop from observed spatiotemporal fields to symbolic physical law.
 \end{abstract}
 
@@ -87,6 +88,7 @@ Our contributions are:
     \item A \textbf{complete pipeline} from reconstructed spatiotemporal fields to symbolic PDE discovery, combining 4D Gaussian Splatting reconstruction, physics-aware denoising, and sparse regression.
     \item A \textbf{systematic analysis} of how noise level, spatial resolution, and Reynolds number affect discovery accuracy, revealing that perfect structural recovery is achievable up to $10\%$ noise on a $64^2$ grid.
     \item \textbf{Rigorous forward validation} demonstrating that the discovered equations generalize to unseen future dynamics, with predictions extending $50\%$ beyond the training window without divergence.
+    \item \textbf{Generality beyond 2D flows}: the same regression machinery discovers four PDE families---1D Burgers, 2D FitzHugh--Nagumo, 2D and 3D Navier--Stokes---including the 3D vortex-stretching term, with an automatic BIC-based sparsity threshold that removes the last hand-tuned hyperparameter.
 \end{enumerate}
 
 % ==================================================================
@@ -326,6 +328,16 @@ The threshold $\lambda$ must satisfy $\lambda < \min_j |\xi_j^{\star}|$ to avoid
 For higher Reynolds numbers, we reduce $\lambda$ proportionally: $\lambda = 0.001$ for $\mathrm{Re} = 500$ and $\lambda = 0.0005$ for $\mathrm{Re} = 1000$, maintaining the safety margin $\lambda < \nu/2$.
 To manage memory on large grids, we randomly subsample $M_{\text{sub}} = 10{,}000$ spatiotemporal points from the full $M \sim 10^6$ point dataset.
 
+\paragraph{Spectral derivatives.}
+Second-order finite differences have truncation error $\mathcal{O}(\Delta x^2\,\partial^4\omega)$, which for the diffusion columns is comparable to the physical signal $\nu\nabla^2\omega$ when $\nu$ is small.
+Because our domains are periodic, we can instead differentiate exactly (to machine precision for band-limited fields) in Fourier space~\citep{Trefethen2000Spectral}: $\widehat{\partial_x^n f}(\vect{k}) = (ik_x)^n \hat f(\vect{k})$.
+This is a drop-in replacement for the FD operator used to build $\bm{\Theta}$ and to compute $\omega = \nabla\times\vect{u}$; on $\sin x\cos y$ at $N=64$ it reduces derivative error from $1.6\times10^{-3}$ to $10^{-13}$.
+Time derivatives remain centred differences, since data is not periodic in time.
+
+\paragraph{Automatic threshold selection.}
+The rule $\lambda < \nu/2$ requires knowing $\nu$---i.e.\ part of the answer.
+We instead sweep $\lambda$ over a log-spaced grid in $[10^{-5}, 1]$ and select the model minimizing the Bayesian Information Criterion~\citep{Schwarz1978BIC}, $\mathrm{BIC}(\lambda) = M\ln(\mathrm{SSE}/M) + k\ln M$, with a one-standard-error parsimony rule that picks the sparsest model on the BIC plateau (without it, BIC at $M\sim10^5$ admits sub-noise-floor terms).
+
 \paragraph{Weak-SINDy.}
 An alternative to pointwise regression is the weak formulation~\citep{Messenger2021WeakSINDy}, which integrates both sides of the PDE against compactly supported test functions $\varphi_k(\vect{x}, t)$:
 \begin{equation}
@@ -523,6 +535,106 @@ Ensemble-SINDy additionally provides unambiguous identification: the four true t
     \label{fig:vel_and_re}
 \end{figure*}
 
+\subsection{Beyond 2D Navier--Stokes}
+\label{sec:generality}
+
+To test whether the discovery stage is genuinely PDE-agnostic, we apply it, with only the candidate library changed, to three further systems (Figure~\ref{fig:systems}): the 1D viscous Burgers equation $u_t = -uu_x + \nu u_{xx}$ at $\nu\in\{0.1, 0.01, 0.001\}$ (8-term library); the FitzHugh--Nagumo system~\citep{FitzHugh1961,Nagumo1962}
+\begin{equation}
+\label{eq:fhn}
+    u_t = D_u\nabla^2 u + u - u^3 - v, \qquad v_t = D_v\nabla^2 v + \varepsilon(u - \gamma v),
+\end{equation}
+with $D_u{=}1$, $D_v{=}0.05$, $\varepsilon{=}0.1$, $\gamma{=}0.5$ on a $64^2$ periodic grid, where \emph{both} equations must select different terms from one shared 14-term library (cubic polynomials in $u,v$ plus four Laplacian components); and the 3D incompressible Navier--Stokes vorticity equation
+\begin{equation}
+\label{eq:vort3d}
+    \pd{\omega_i}{t} = -(\vect{u}\cdot\nabla)\omega_i + \underbrace{(\bomega\cdot\nabla)u_i}_{\text{vortex stretching}} + \nu\nabla^2\omega_i
+\end{equation}
+at $\mathrm{Re}=100$ on a $64^3$ grid, with a 55-term library shared by the three components.
+Vortex stretching vanishes identically in 2D and is the mechanism behind the 3D energy cascade; recovering it from data is a qualitatively harder test than 2D advection--diffusion.
+Table~\ref{tab:generality} summarizes the results.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/systems_gallery.pdf}
+    \caption{The four PDE families used in this work, all discovered by the same sparse-regression stage. (a) Burgers space--time diagram showing shock steepening. (b) FitzHugh--Nagumo activator. (c) 2D Navier--Stokes vorticity at Re${}=1000$. (d) 3D vorticity magnitude on the mid-plane, Re${}=100$.}
+    \label{fig:systems}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\small
+\caption{Discovery across PDE families (oracle, clean data). $K$: library size; $|\mathcal{S}^\star|$: number of true terms (summed over equations). Coefficient errors are relative, over true terms. Forward error: relative $L^2$ at the end of a held-out window after discovery on the first $80\%$ of snapshots (2D NS: extrapolated to $1.5\times$ the data window). Rows marked FD use finite differences; all others use spectral spatial derivatives.}
+\label{tab:generality}
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+System & Setting & $K$ & $|\mathcal{S}^\star|$ & F1 & Spurious & Max coeff.\ err. & Forward rel.\ $L^2$ \\
+\midrule
+Burgers (1D) & $\nu=0.1$, $N=256$ & 8 & 2 & 1.00 & 0 & $0.23\%$ & $1.0\times10^{-4}$ \\
+Burgers (1D) & $\nu=0.01$, $N=256$ & 8 & 2 & 1.00 & 0 & $0.94\%$ & $2.5\times10^{-5}$ \\
+Burgers (1D) & $\nu=0.001$, $N=512$ & 8 & 2 & 1.00 & 0 & $0.96\%$ & $3.6\times10^{-6}$ \\
+FitzHugh--Nagumo (2D) & $64^2$, two coupled eqs. & 14 & 9 & 1.00 & 0 & $6.1\%$ & $1.6\times10^{-4}$ \\
+Navier--Stokes (2D), FD & Re${}=100$, $128^2$ & 10 & 4 & 1.00 & 0 & $8.0\%$ & $2.8\times10^{-3}$ \\
+Navier--Stokes (2D), spectral & Re${}=100$, $128^2$ & 10 & 4 & 1.00 & 0 & $0.21\%$ & -- \\
+Navier--Stokes (3D), FD & Re${}=100$, $64^3$ & 55 & 27 & 0.78 & 12 & $401\%$ & -- \\
+\textbf{Navier--Stokes (3D), spectral} & Re${}=100$, $64^3$ & 55 & 27 & \textbf{1.00} & \textbf{0} & $5.5\%$ (mean $0.9\%$) & -- \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\paragraph{3D Navier--Stokes and vortex stretching.}
+With spectral derivatives, all 27 true terms---9 advection, 9 stretching and 9 diffusion terms across the three components---are recovered with zero spurious terms:
+\begin{equation}
+\begin{aligned}
+    \dot\omega_x ={}& 0.0099\,\partial_{xx}\omega_x + 0.0100\,\partial_{yy}\omega_x + 0.0100\,\partial_{zz}\omega_x \\
+    & - 0.999\,u\,\partial_x\omega_x - 0.999\,v\,\partial_y\omega_x - 1.000\,w\,\partial_z\omega_x \\
+    & + 1.000\,\omega_x\partial_x u + 0.999\,\omega_y\partial_y u + 1.000\,\omega_z\partial_z u,
+\end{aligned}
+\end{equation}
+and analogously for $\omega_y,\omega_z$.
+Mean relative error is $0.2\%$ on the stretching coefficients, $0.3\%$ on advection and $2.2\%$ on diffusion.
+With finite differences the advection and stretching terms are still found (errors $1.6\%$ and $0.9\%$), but truncation error in the 18 second-derivative columns leaks into 12 spurious cross-diffusion terms such as $\partial_{xy}\omega_y$ and the diffusion error rises to $83\%$ (Figure~\ref{fig:spectral}b).
+The failure mode is therefore entirely in derivative estimation, not in the regression.
+
+\begin{figure*}[t]
+    \centering
+    \begin{subfigure}[t]{0.6\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/spectral_vs_fd.pdf}
+        \caption{Finite-difference vs.\ spectral derivatives. (a) Per-term coefficient error, 2D NS. (b) True (navy) and spurious (orange) active terms in 3D; dotted line: 27 true terms.}
+        \label{fig:spectral}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.36\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/auto_threshold.pdf}
+        \caption{BIC-selected threshold tracks $\nu$ across Re with no tuning, and gives F1${}=1$ throughout.}
+        \label{fig:autothresh}
+    \end{subfigure}
+    \caption{Derivative accuracy and automatic threshold selection.}
+    \label{fig:spectral_auto}
+\end{figure*}
+
+\paragraph{Spectral derivatives in 2D.}
+On 2D Navier--Stokes at Re${}=100$, spectral differentiation reduces the maximum coefficient error from $8.0\%$ to $0.21\%$ ($38\times$); the diffusion coefficients, previously biased by $7$--$8\%$, are now within $0.2\%$ of $\nu$ (Figure~\ref{fig:spectral}a).
+At Re${}=500$ and $1000$ the errors are $0.04\%$ and $4.1\%$.
+
+\paragraph{Automatic threshold.}
+The BIC-selected thresholds are $\lambda = 9.1\times10^{-3}$, $1.8\times10^{-3}$ and $8.7\times10^{-4}$ for Re${}=100, 500, 1000$---decreasing monotonically with $\nu$ and always between $\nu/2$ and $\nu$---and yield exactly the same equations as the hand-tuned values (Figure~\ref{fig:autothresh}).
+The user no longer needs to know the viscosity in advance to set $\lambda$.
+
+\paragraph{Reaction--diffusion and noise.}
+On clean FitzHugh--Nagumo data both equations are recovered exactly from the shared library, e.g.\ $u_t = 0.998u - 0.999v - 0.998u^3 + 1.04\,u_{xx} + 0.96\,u_{yy}$ and $v_t = 0.100u - 0.050v + 0.047\,v_{xx} + 0.053\,v_{yy}$.
+Forward integration of the discovered system over the held-out final $20\%$ of the trajectory gives relative $L^2$ error $1.6\times10^{-4}$; we note that this late-time window is close to a homogeneous state, so it mainly tests the reaction terms.
+This system is much more noise-sensitive than Navier--Stokes (Figure~\ref{fig:fhn}): at just $1\%$ noise the Laplacian columns are swamped (the large diffusivity $D_u=1$ multiplies a noise-amplifying operator) and F1 drops to $0.45$.
+Gaussian blurring does not help, because smoothing biases the cubic term even on clean data (F1${}=0.86$ at $0\%$).
+A sharp spectral low-pass filter ($|\vect{k}|\le 4$) exploits the fact that diffusion-dominated fields are band-limited: it restores F1${}=1.00$ at $1\%$ noise and keeps F1${}=0.86$ up to $10\%$.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/fhn_noise.pdf}
+    \caption{FitzHugh--Nagumo noise robustness with three denoising strategies. Spectral low-pass filtering is the only one that preserves structure recovery beyond $1\%$ noise.}
+    \label{fig:fhn}
+\end{figure}
+
 % ==================================================================
 %  6. DISCUSSION AND FUTURE WORK
 % ==================================================================
@@ -534,10 +646,8 @@ The experiments use oracle velocity fields, not actual video reconstruction.
 This isolates the equation discovery methodology but does not yet demonstrate the full vision-to-equation pipeline.
 The physics-aware denoiser requires careful training calibration and can degrade SINDy if undertrained.
 PINN-based forward validation was explored but proved less reliable than spectral methods for multi-mode flows.
-
-\paragraph{Extension to 3D.}
-The vorticity formulation extends naturally to three dimensions, where $\bomega = \nabla \times \vect{u} \in \R^3$ and the vorticity equation gains the vortex stretching term $(\bomega \cdot \nabla)\vect{u}$.
-This term is absent in 2D (where $\omega$ is scalar) but is discoverable with an appropriately extended library.
+In 3D, discovery fails at $\mathrm{Re}=500$ on a $64^3$ grid (F1${}\approx0.63$) with either derivative scheme and with a fourth-order time stencil, even though the data is spectrally well resolved; the cause is still open.
+Reaction--diffusion is far more noise-sensitive than Navier--Stokes ($1\%$ noise already breaks it without denoising), because the large diffusivity $D_u = 1$ makes the Laplacian columns dominate the noise budget.
 
 \paragraph{Real-world data.}
 The ScalarFlow dataset~\citep{Eckert2019ScalarFlow} provides volumetric real-world fluid data, offering a natural testbed.
@@ -547,7 +657,7 @@ We also plan multi-camera captures of controlled fluid experiments.
 Joint optimization---where the discovered PDE regularizes the reconstruction---is a promising direction.
 
 \paragraph{Beyond fluids.}
-The sparse regression framework is PDE-agnostic; the same pipeline could discover reaction-diffusion, wave, or elasticity equations from visual observations with appropriate library construction.
+Section~\ref{sec:generality} shows the regression stage is PDE-agnostic; wave and elasticity equations are natural next targets, as are real reaction--diffusion videos (e.g.\ Belousov--Zhabotinsky experiments), where the observed quantity is directly a concentration field.
 
 % ==================================================================
 %  7. CONCLUSION
@@ -557,6 +667,7 @@ The sparse regression framework is PDE-agnostic; the same pipeline could discove
 
 We have presented \textsc{VideoPDE}, a pipeline from spatiotemporal velocity fields to symbolic PDE discovery.
 By combining 4D Gaussian Splatting reconstruction, physics-aware denoising, SINDy sparse regression, and spectral forward validation, our system discovers the 2D incompressible Navier--Stokes vorticity equation with perfect structural accuracy ($\mathrm{F1}=1.00$) across Reynolds numbers $100$--$1000$, robust to $10\%$ noise, and with forward predictions that generalize $50\%$ beyond the training window at below $0.3\%$ relative $L^2$ error.
+The same machinery recovers the 3D vorticity equation with vortex stretching, the Burgers equation, and the FitzHugh--Nagumo system, and spectral differentiation emerges as the key ingredient for accurate coefficients.
 This work opens a path toward automated scientific discovery from visual observation---recovering not just dynamics but the symbolic laws governing them, without prior physics assumptions.
 
 % ==================================================================

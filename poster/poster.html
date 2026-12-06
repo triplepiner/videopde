@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VideoPDE Poster</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Serif+4:ital,wght@0,600;0,700;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
+<style>
+  @page { size: 841mm 1189mm; margin: 0; }
+  :root {
+    --navy: #1d3557; --blue: #457b9d; --teal: #2a9d8f; --orange: #e76f51;
+    --gold: #e9c46a; --brown: #9c6644; --ink: #1b2430; --muted: #5a6577;
+    --paper: #ffffff; --tint: #f3f6f9; --line: #d9e1ea;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 841mm; height: 1189mm; background: var(--paper); }
+  body {
+    font-family: "Inter", system-ui, sans-serif; color: var(--ink);
+    font-size: 25pt; line-height: 1.38;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    display: flex; flex-direction: column;
+  }
+
+  /* ---------- header ---------- */
+  header {
+    background: var(--navy); color: #fff;
+    padding: 20mm 28mm 16mm; display: flex; align-items: center; gap: 20mm;
+  }
+  header .titles { flex: 1; }
+  header h1 {
+    font-family: "Source Serif 4", serif; font-weight: 700;
+    font-size: 104pt; line-height: 1.0; letter-spacing: -0.01em;
+  }
+  header h1 .sc { font-variant: small-caps; }
+  header .sub { font-size: 40pt; font-weight: 500; margin-top: 5mm; opacity: .95; }
+  header .authors { font-size: 29pt; margin-top: 8mm; opacity: .92; }
+  header .authors b { font-weight: 700; }
+  header .badge {
+    text-align: right; font-size: 24pt; line-height: 1.5; opacity: .9;
+    border-left: 2px solid rgba(255,255,255,.35); padding-left: 12mm;
+  }
+  header .badge .big { font-size: 44pt; font-weight: 800; letter-spacing: .04em; }
+
+  main { flex: 1; padding: 14mm 22mm 0; display: flex; flex-direction: column; gap: 11mm; }
+
+  /* ---------- hero ---------- */
+  .hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 12mm; align-items: stretch; }
+  .question {
+    background: var(--tint); border-left: 6mm solid var(--orange);
+    padding: 9mm 11mm; display: flex; flex-direction: column; justify-content: center;
+  }
+  .question .q { font-family: "Source Serif 4", serif; font-size: 42pt; line-height: 1.18; font-weight: 600; color: var(--navy); }
+  .question p { margin-top: 5mm; color: var(--muted); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+  .stat { background: #fff; border: 2px solid var(--line); border-radius: 4mm; padding: 6mm 8mm; }
+  .stat .n { font-size: 62pt; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+  .stat .l { font-size: 21pt; color: var(--muted); margin-top: 2.5mm; line-height: 1.3; }
+  .c-navy { color: var(--navy); } .c-teal { color: var(--teal); }
+  .c-orange { color: var(--orange); } .c-blue { color: var(--blue); }
+
+  /* ---------- pipeline ---------- */
+  .pipeline { display: flex; align-items: stretch; gap: 0; }
+  .stage {
+    flex: 1; color: #fff; border-radius: 4mm; padding: 6mm 6mm 5mm;
+    display: flex; flex-direction: column; justify-content: center; text-align: center;
+  }
+  .stage .k { font-size: 17pt; text-transform: uppercase; letter-spacing: .12em; opacity: .85; }
+  .stage .t { font-size: 29pt; font-weight: 700; line-height: 1.15; margin-top: 1.5mm; }
+  .stage .d { font-size: 19pt; opacity: .92; margin-top: 2mm; line-height: 1.25; }
+  .arrow { width: 11mm; display: flex; align-items: center; justify-content: center; font-size: 38pt; color: var(--muted); }
+  .stage.dim { opacity: .55; }
+  .pipenote { font-size: 19pt; color: var(--muted); margin-top: 3mm; text-align: center; font-style: italic; }
+
+  /* ---------- columns ---------- */
+  .cols { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12mm; flex: 1; }
+  .col { display: flex; flex-direction: column; gap: 9mm; min-width: 0; }
+  section h2 {
+    font-family: "Source Serif 4", serif; font-size: 40pt; font-weight: 700; color: var(--navy);
+    border-bottom: 3px solid var(--navy); padding-bottom: 2mm; margin-bottom: 4.5mm;
+    display: flex; align-items: baseline; gap: 4mm;
+  }
+  section h2 .num {
+    font-family: "Inter", sans-serif; font-size: 22pt; font-weight: 800; color: #fff;
+    background: var(--navy); border-radius: 50%; width: 13mm; height: 13mm;
+    display: inline-flex; align-items: center; justify-content: center; flex: none; transform: translateY(-1mm);
+  }
+  section p + p, section p + ul, section ul + p, section figure + p, section p + figure, section .eq + p, section p + .eq { margin-top: 3.5mm; }
+  ul { padding-left: 8mm; } li + li { margin-top: 2mm; }
+  figure img { width: 100%; display: block; }
+  figcaption { font-size: 19pt; color: var(--muted); margin-top: 2mm; line-height: 1.3; }
+  .eq { background: var(--tint); border-radius: 3mm; padding: 4mm 6mm; text-align: center; }
+  .eq .katex-display { margin: 0; }
+  .eq .katex { font-size: 1.05em; }
+  .callout {
+    background: #fff7f3; border: 2px solid var(--orange); border-radius: 4mm; padding: 5mm 7mm;
+  }
+  .callout b { color: var(--orange); }
+  .good { background: #eef8f6; border-color: var(--teal); }
+  .good b { color: var(--teal); }
+  table { width: 100%; border-collapse: collapse; font-size: 20pt; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 2px solid var(--navy); padding: 1.5mm 2mm; }
+  td { padding: 1.6mm 2mm; border-bottom: 1px solid var(--line); }
+  td.r, th.r { text-align: right; }
+  tr.hl td { background: #eef8f6; font-weight: 700; }
+  .tag { display: inline-block; font-size: 16pt; font-weight: 700; padding: .4mm 2.5mm; border-radius: 2mm; color: #fff; }
+
+  footer {
+    margin-top: 10mm; padding: 6mm 22mm; background: var(--tint); border-top: 2px solid var(--line);
+    display: flex; justify-content: space-between; font-size: 18pt; color: var(--muted);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="titles">
+    <h1><span class="sc">VideoPDE</span>: Discovering the Laws of Physics from Data</h1>
+    <div class="sub">Sparse regression recovers governing PDEs, from 1D Burgers to 3D turbulence with vortex stretching</div>
+    <div class="authors"><b>Makar Ulesov</b> &nbsp;·&nbsp; J. Alejandro Amador Herrera &nbsp;&nbsp;|&nbsp;&nbsp; Mohamed bin Zayed University of Artificial Intelligence (MBZUAI), Abu Dhabi</div>
+  </div>
+  <div class="badge"><div class="big">MBZUAI</div>Research Symposium<br>December 2026</div>
+</header>
+
+<main>
+
+  <div class="hero">
+    <div class="question">
+      <div class="q">Neural rendering methods take the Navier–Stokes equations as an <em>input</em>. Can we get the equation as the <em>output</em>?</div>
+      <p>Given a velocity field $\mathbf{u}(\mathbf{x},t)$ (e.g. reconstructed from multi-view video), VideoPDE searches a library of candidate terms and returns a short symbolic PDE, with no physics assumed. We then check it by solving it forward into the unseen future.</p>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="n c-teal">4 / 4</div><div class="l">PDE families recovered exactly (F1 = 1.00): Burgers, FitzHugh–Nagumo, 2D &amp; 3D Navier–Stokes</div></div>
+      <div class="stat"><div class="n c-navy">27 / 27</div><div class="l">true terms of the 3D vorticity equation, incl. vortex stretching, with 0 spurious terms</div></div>
+      <div class="stat"><div class="n c-orange">38×</div><div class="l">lower coefficient error from spectral instead of finite-difference derivatives</div></div>
+      <div class="stat"><div class="n c-blue">0.28%</div><div class="l">forward-prediction error at 1.5× the training window (2D NS)</div></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="pipeline">
+      <div class="stage dim" style="background:var(--navy)"><div class="k">Input</div><div class="t">Multi-view video</div><div class="d">raw observations</div></div>
+      <div class="arrow">›</div>
+      <div class="stage dim" style="background:var(--blue)"><div class="k">Stage 1</div><div class="t">4D Gaussian Splatting</div><div class="d">dynamic scene → trajectories</div></div>
+      <div class="arrow">›</div>
+      <div class="stage" style="background:var(--teal)"><div class="k">Stage 2</div><div class="t">Velocity + denoising</div><div class="d">$\mathbf{u}(\mathbf{x},t)$, $\boldsymbol\omega=\nabla\times\mathbf{u}$</div></div>
+      <div class="arrow">›</div>
+      <div class="stage" style="background:var(--orange)"><div class="k">Stage 3</div><div class="t">Sparse regression</div><div class="d">$\partial_t\omega = \Theta\,\xi$, most $\xi_j=0$</div></div>
+      <div class="arrow">›</div>
+      <div class="stage" style="background:var(--brown)"><div class="k">Stage 4</div><div class="t">Forward validation</div><div class="d">solve discovered PDE, compare to unseen future</div></div>
+    </div>
+    <div class="pipenote">Results shown here use exact simulated velocity fields (Stages 2–4), so we can measure discovery against known ground truth. Video reconstruction (Stages 0–1) is the next integration step.</div>
+  </div>
+
+  <div class="cols">
+
+    <!-- ================= column 1 ================= -->
+    <div class="col">
+      <section>
+        <h2><span class="num">1</span>How discovery works</h2>
+        <p>Every point in space and time gives one equation. We stack them into a linear system whose unknowns are the coefficients of <b>candidate terms</b>:</p>
+        <div class="eq">$$\underbrace{\partial_t\omega}_{M\times 1} \;=\; \underbrace{\big[\,1,\ \omega,\ \omega^2,\ \omega_x,\ \omega_{xx},\ \dots,\ u\,\omega_x,\ v\,\omega_y\,\big]}_{\Theta\;:\;M\times K}\ \xi$$</div>
+        <p><b>Sequential thresholded least squares</b> fits $\xi$, zeroes every $|\xi_j|<\lambda$, refits, and repeats. The surviving terms <i>are</i> the discovered equation.</p>
+        <ul>
+          <li><b>Vorticity form</b> removes the unobservable pressure from Navier–Stokes.</li>
+          <li><b>Spectral derivatives:</b> exact differentiation in Fourier space ($\partial_x \to ik_x$) instead of finite differences.</li>
+          <li><b>Automatic $\lambda$</b> by minimizing BIC, so no need to know the viscosity in advance.</li>
+          <li><b>Multi-mode initial condition</b>: a single Taylor–Green vortex makes advection vanish and the problem unidentifiable.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2><span class="num">2</span>2D Navier–Stokes</h2>
+        <p>Ground truth ($\nu = 1/\mathrm{Re}$):</p>
+        <div class="eq">$$\partial_t\omega = -u\,\omega_x - v\,\omega_y + \nu\,(\omega_{xx}+\omega_{yy})$$</div>
+        <table style="margin-top:3mm">
+          <tr><th>Re</th><th class="r">true ν</th><th class="r">found ν</th><th class="r">advection</th><th class="r">F1</th></tr>
+          <tr><td>100</td><td class="r">0.0100</td><td class="r">0.0103</td><td class="r">−1.006</td><td class="r">1.00</td></tr>
+          <tr><td>500</td><td class="r">0.0020</td><td class="r">0.0021</td><td class="r">−1.004</td><td class="r">1.00</td></tr>
+          <tr><td>1000</td><td class="r">0.0010</td><td class="r">0.0011</td><td class="r">−1.005</td><td class="r">1.00</td></tr>
+        </table>
+        <p>From 10 candidate terms, the 4 correct ones are selected at every Reynolds number.</p>
+        <figure style="margin-top:4mm">
+          <img src="../results/figures/noise_sensitivity.png" alt="Noise sensitivity">
+          <figcaption>Exact structure up to <b>10% noise</b>; every true term is still found at 50%.</figcaption>
+        </figure>
+      </section>
+
+      <section>
+        <h2><span class="num">3</span>Does it predict the future?</h2>
+        <p>Discover on the first 80% of snapshots, then solve the <i>discovered</i> PDE forward, past the end of the dataset.</p>
+        <figure style="margin-top:3mm">
+          <img src="../results/figures/forward_ns.svg" alt="Forward validation">
+          <figcaption>Error grows smoothly, with no jump at the data boundary and no blow-up. Correlation &gt; 0.99999 at 3.5 s ahead.</figcaption>
+        </figure>
+      </section>
+    </div>
+
+    <!-- ================= column 2 ================= -->
+    <div class="col">
+      <section>
+        <h2><span class="num">4</span>One pipeline, four PDE families</h2>
+        <figure>
+          <img src="../results/figures/systems_gallery_2x2.svg" alt="Four systems">
+        </figure>
+        <p>Only the candidate library changes. Nothing is told which terms belong to which system.</p>
+        <table style="margin-top:3mm">
+          <tr><th>System</th><th class="r">K</th><th class="r">true</th><th class="r">F1</th><th class="r">max err</th></tr>
+          <tr><td>Burgers, ν = 0.1 / 0.01 / 0.001</td><td class="r">8</td><td class="r">2</td><td class="r">1.00</td><td class="r">≤ 0.96%</td></tr>
+          <tr><td>FitzHugh–Nagumo (2 coupled eqs)</td><td class="r">14</td><td class="r">9</td><td class="r">1.00</td><td class="r">6.1%</td></tr>
+          <tr><td>2D Navier–Stokes, Re=100</td><td class="r">10</td><td class="r">4</td><td class="r">1.00</td><td class="r">0.21%</td></tr>
+          <tr class="hl"><td>3D Navier–Stokes, Re=100</td><td class="r">55</td><td class="r">27</td><td class="r">1.00</td><td class="r">5.5%</td></tr>
+        </table>
+        <figcaption>K = library size; “true” = number of ground-truth terms; spectral derivatives, clean data.</figcaption>
+      </section>
+
+      <section>
+        <h2><span class="num">5</span>3D turbulence: vortex stretching</h2>
+        <p>In 3D, vorticity gains a term that does not exist in 2D, the mechanism behind the turbulent energy cascade:</p>
+        <div class="eq">$$\partial_t\omega_i = -(\mathbf{u}\cdot\nabla)\,\omega_i \;+\; \underbrace{(\boldsymbol\omega\cdot\nabla)\,u_i}_{\text{vortex stretching}} \;+\; \nu\nabla^2\omega_i$$</div>
+        <p>Discovered (x-component, from a 55-term library):</p>
+        <div class="eq" style="font-size:21pt">$$\begin{aligned}\dot\omega_x ={}& 0.0099\,\partial_{xx}\omega_x + 0.0100\,\partial_{yy}\omega_x + 0.0100\,\partial_{zz}\omega_x\\ &-0.999\,u\,\partial_x\omega_x - 0.999\,v\,\partial_y\omega_x - 1.000\,w\,\partial_z\omega_x\\ &+1.000\,\omega_x\partial_x u + 0.999\,\omega_y\partial_y u + 1.000\,\omega_z\partial_z u\end{aligned}$$</div>
+        <p>Mean coefficient error: <b>0.2%</b> on stretching, <b>0.3%</b> on advection, <b>2.2%</b> on diffusion.</p>
+      </section>
+
+      <section>
+        <h2><span class="num">6</span>No hand-tuned threshold</h2>
+        <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:6mm;align-items:center">
+          <figure><img src="../results/figures/auto_threshold.svg" alt="Automatic threshold"></figure>
+          <p>The sparsity threshold λ must sit below the smallest true coefficient (here ν), which you don't know beforehand. Choosing λ by <b>minimum BIC</b> tracks ν automatically across Re and returns the same equations as hand tuning.</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- ================= column 3 ================= -->
+    <div class="col">
+      <section>
+        <h2><span class="num">7</span>Derivatives matter most</h2>
+        <figure>
+          <img src="../results/figures/spectral_vs_fd.svg" alt="Spectral vs finite differences">
+          <figcaption>(a) 2D: diffusion coefficients biased 7–8% by finite differences, 0.2% with spectral. (b) 3D: finite-difference error leaks into <b>12 spurious terms</b>; spectral removes all of them.</figcaption>
+        </figure>
+        <div class="callout good" style="margin-top:4mm"><b>Lesson:</b> the regression was never the bottleneck. Wrong terms come from inaccurate derivatives, not from the sparsity algorithm.</div>
+      </section>
+
+      <section>
+        <h2><span class="num">8</span>Noise &amp; reaction–diffusion</h2>
+        <figure>
+          <img src="../results/figures/fhn_noise.svg" alt="FitzHugh-Nagumo noise">
+          <figcaption>FitzHugh–Nagumo breaks at just 1% noise: the Laplacian amplifies it. Gaussian blur distorts the cubic term. A <b>spectral low-pass filter</b> keeps F1 = 1.00 at 1% and 0.86 at 10%.</figcaption>
+        </figure>
+      </section>
+
+      <section>
+        <h2><span class="num">9</span>What the algorithm wrote down</h2>
+        <p style="font-size:21pt;color:var(--muted)">Raw outputs, rounded. Compare with the textbook equations on the left of each arrow.</p>
+        <table style="margin-top:2mm;font-size:21pt">
+          <tr><th>Burgers, ν = 0.01</th></tr>
+          <tr><td>$u_t = -u u_x + 0.01\,u_{xx}\ \to\ u_t = -1.0007\,u u_x + 0.0101\,u_{xx}$</td></tr>
+          <tr><th style="padding-top:3mm">FitzHugh–Nagumo (activator $u$, inhibitor $v$)</th></tr>
+          <tr><td>$u_t = 0.998\,u - 0.999\,v - 0.998\,u^3 + 1.04\,u_{xx} + 0.96\,u_{yy}$</td></tr>
+          <tr><td>$v_t = 0.100\,u - 0.050\,v + 0.047\,v_{xx} + 0.053\,v_{yy}$</td></tr>
+        </table>
+        <p style="font-size:21pt">True values: $D_u = 1$, $D_v = 0.05$, $\varepsilon = 0.1$, $\varepsilon\gamma = 0.05$. Both equations come out of <i>one shared</i> 14-term library.</p>
+      </section>
+
+      <section>
+        <h2><span class="num">10</span>Limits &amp; next steps</h2>
+        <ul>
+          <li><b>Open problem:</b> 3D at Re = 500 on a 64³ grid still fails (F1 ≈ 0.63), with either derivative scheme and with 4th-order time stencils.</li>
+          <li>Reaction–diffusion needs much better denoising than fluids.</li>
+          <li><b>Next:</b> connect Stage 1 (4D Gaussian Splatting from real multi-view video) and test on the ScalarFlow smoke dataset.</li>
+        </ul>
+      </section>
+
+      <div class="callout">
+        <b>Takeaway.</b> A simple, interpretable sparse regression with accurate spectral derivatives recovers the exact governing equations of four physical systems, including 3D vortex stretching, and the discovered laws predict beyond the data they were learned from.
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<footer>
+  <span>makar.ulesov@mbzuai.ac.ae</span>
+  <span>Code: github.com/triplepiner/videopde</span>
+  <span>Brunton et al. 2016 (SINDy) · Rudy et al. 2017 (PDE-FIND) · Kerbl et al. 2023 (3DGS)</span>
+</footer>
+
+</body>
+</html>

@@ -57,6 +57,7 @@ def save(fig, name):
     OUT.mkdir(parents=True, exist_ok=True)
     fig.savefig(OUT / f"{name}.pdf")
     fig.savefig(OUT / f"{name}.png", dpi=250)
+    fig.savefig(OUT / f"{name}.svg")
     plt.close(fig)
     print(f"  saved {name}")
 
@@ -116,10 +117,14 @@ def _spectral_curl_3d(u, v, w, L=2 * np.pi):
     return d(w, KY) - d(v, KZ), d(u, KZ) - d(w, KX), d(v, KX) - d(u, KY)
 
 
-def fig_systems():
+def fig_systems(grid=False):
     from videopde.utils.burgers_solver import SpectralBurgersSolver
 
-    fig, axes = plt.subplots(1, 4, figsize=(11, 2.9))
+    if grid:
+        fig, axes = plt.subplots(2, 2, figsize=(6.4, 5.6))
+        axes = axes.ravel()
+    else:
+        fig, axes = plt.subplots(1, 4, figsize=(11, 2.9))
     for a in axes:
         a.grid(False)
 
@@ -166,7 +171,7 @@ def fig_systems():
         a.set_xlabel("$x$")
         a.set_ylabel("$y$")
     fig.tight_layout()
-    save(fig, "systems_gallery")
+    save(fig, "systems_gallery_2x2" if grid else "systems_gallery")
 
 
 # ----------------------------------------------------------------------
@@ -288,9 +293,31 @@ def fig_forward_all():
     save(fig, "forward_all")
 
 
+def fig_forward_ns():
+    rv = _load_json("rigorous_validation.json")
+    pts = rv["within_data_holdout"] + rv["beyond_data_prediction"]
+    h = np.array([p["horizon"] for p in pts])
+    e = np.array([100 * p["vel"]["rel_l2"] for p in pts])
+    b = rv["beyond_data_prediction"][0]["horizon"]
+    fig, ax = plt.subplots(figsize=(5, 2.8))
+    ax.axvspan(0, b, color=BLUE, alpha=0.10, lw=0)
+    ax.axvspan(b, h.max() * 1.02, color=ORANGE, alpha=0.10, lw=0)
+    ax.plot(h, e, "o-", color=NAVY, ms=3, lw=1.5)
+    ax.text(b / 2, e.max() * 0.92, "held out\n(inside data)", ha="center", fontsize=8, color=BLUE)
+    ax.text((b + h.max()) / 2, e.max() * 0.92, "beyond the data\n(true extrapolation)", ha="center",
+            fontsize=8, color=ORANGE)
+    ax.set_xlim(0, h.max() * 1.02)
+    ax.set_ylim(0, e.max() * 1.12)
+    ax.set_xlabel("prediction horizon (s)")
+    ax.set_ylabel(r"relative $L^2$ error (%)")
+    save(fig, "forward_ns")
+
+
 FIGS = {
+    "forward_ns": fig_forward_ns,
     "pipeline": fig_pipeline,
     "systems": fig_systems,
+    "systems_2x2": lambda: fig_systems(grid=True),
     "spectral_vs_fd": fig_spectral_vs_fd,
     "fhn_noise": fig_fhn_noise,
     "auto_threshold": fig_auto_threshold,
