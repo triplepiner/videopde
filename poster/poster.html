@@ -20,7 +20,7 @@
   html, body { width: 841mm; height: 1189mm; background: var(--paper); }
   body {
     font-family: "Inter", system-ui, sans-serif; color: var(--ink);
-    font-size: 25pt; line-height: 1.38;
+    font-size: 23pt; line-height: 1.34;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
     display: flex; flex-direction: column;
   }
@@ -77,7 +77,7 @@
 
   /* ---------- columns ---------- */
   .cols { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12mm; flex: 1; }
-  .col { display: flex; flex-direction: column; gap: 9mm; min-width: 0; }
+  .col { display: flex; flex-direction: column; gap: 7mm; min-width: 0; }
   section h2 {
     font-family: "Source Serif 4", serif; font-size: 40pt; font-weight: 700; color: var(--navy);
     border-bottom: 3px solid var(--navy); padding-bottom: 2mm; margin-bottom: 4.5mm;
@@ -134,9 +134,9 @@
     </div>
     <div class="stats">
       <div class="stat"><div class="n c-teal">4 / 4</div><div class="l">PDE families recovered exactly (F1 = 1.00): Burgers, FitzHugh–Nagumo, 2D &amp; 3D Navier–Stokes</div></div>
-      <div class="stat"><div class="n c-navy">27 / 27</div><div class="l">true terms of the 3D vorticity equation, incl. vortex stretching, with 0 spurious terms</div></div>
+      <div class="stat"><div class="n c-navy">27 / 27</div><div class="l">true terms of the 3D vorticity equation incl. vortex stretching, at Re = 100 <i>and</i> 500, 0 spurious</div></div>
       <div class="stat"><div class="n c-orange">38×</div><div class="l">lower coefficient error from spectral instead of finite-difference derivatives</div></div>
-      <div class="stat"><div class="n c-blue">0.28%</div><div class="l">forward-prediction error at 1.5× the training window (2D NS)</div></div>
+      <div class="stat"><div class="n c-blue">4 / 6</div><div class="l">camera-frame setups where optical flow → the exact Navier–Stokes structure</div></div>
     </div>
   </div>
 
@@ -167,8 +167,7 @@
         <ul>
           <li><b>Vorticity form</b> removes the unobservable pressure from Navier–Stokes.</li>
           <li><b>Spectral derivatives:</b> exact differentiation in Fourier space ($\partial_x \to ik_x$) instead of finite differences.</li>
-          <li><b>Automatic $\lambda$</b> by minimizing BIC, so no need to know the viscosity in advance.</li>
-          <li><b>Multi-mode initial condition</b>: a single Taylor–Green vortex makes advection vanish and the problem unidentifiable.</li>
+          <li><b>Resolved-band regression:</b> fit only the Fourier modes the data actually resolves; this fixed 3D at Re = 500.</li>
         </ul>
       </section>
 
@@ -182,19 +181,20 @@
           <tr><td>500</td><td class="r">0.0020</td><td class="r">0.0021</td><td class="r">−1.004</td><td class="r">1.00</td></tr>
           <tr><td>1000</td><td class="r">0.0010</td><td class="r">0.0011</td><td class="r">−1.005</td><td class="r">1.00</td></tr>
         </table>
-        <p>From 10 candidate terms, the 4 correct ones are selected at every Reynolds number.</p>
+        <p>From 10 candidate terms (clean data), the 4 correct ones are selected at every Reynolds number.</p>
         <figure style="margin-top:4mm">
-          <img src="../results/figures/noise_sensitivity.png" alt="Noise sensitivity">
-          <figcaption>Exact structure up to <b>10% noise</b>; every true term is still found at 50%.</figcaption>
+          <img src="../results/figures/noise_multiseed.svg" alt="Noise sensitivity, 5 seeds">
+          <figcaption>5 random seeds. Without denoising, true terms are lost already at 1% noise. With an automatic spectral cutoff, <b>all 4 true terms survive in 30/30 runs up to 30% noise</b>, but one extra damping term (+ω) always appears.</figcaption>
         </figure>
       </section>
+
 
       <section>
         <h2><span class="num">3</span>Does it predict the future?</h2>
         <p>Discover on the first 80% of snapshots, then solve the <i>discovered</i> PDE forward, past the end of the dataset.</p>
         <figure style="margin-top:3mm">
-          <img src="../results/figures/forward_ns.svg" alt="Forward validation">
-          <figcaption>Error grows smoothly, with no jump at the data boundary and no blow-up. Correlation &gt; 0.99999 at 3.5 s ahead.</figcaption>
+          <img src="../results/figures/forward_ns.svg" alt="Forward validation" style="width:85%;margin:0 auto">
+          <figcaption>2D: smooth error growth, no blow-up; correlation &gt; 0.99999 at 3.5 s ahead. 3D: the discovered equation predicts exactly as well as the true one (1.46% vs 1.45% at Re = 100).</figcaption>
         </figure>
       </section>
     </div>
@@ -204,7 +204,7 @@
       <section>
         <h2><span class="num">4</span>One pipeline, four PDE families</h2>
         <figure>
-          <img src="../results/figures/systems_gallery_2x2.svg" alt="Four systems">
+          <img src="../results/figures/systems_gallery_2x2.svg" alt="Four systems" style="width:86%;margin:0 auto">
         </figure>
         <p>Only the candidate library changes. Nothing is told which terms belong to which system.</p>
         <table style="margin-top:3mm">
@@ -212,9 +212,10 @@
           <tr><td>Burgers, ν = 0.1 / 0.01 / 0.001</td><td class="r">8</td><td class="r">2</td><td class="r">1.00</td><td class="r">≤ 0.96%</td></tr>
           <tr><td>FitzHugh–Nagumo (2 coupled eqs)</td><td class="r">14</td><td class="r">9</td><td class="r">1.00</td><td class="r">6.1%</td></tr>
           <tr><td>2D Navier–Stokes, Re=100</td><td class="r">10</td><td class="r">4</td><td class="r">1.00</td><td class="r">0.21%</td></tr>
-          <tr class="hl"><td>3D Navier–Stokes, Re=100</td><td class="r">55</td><td class="r">27</td><td class="r">1.00</td><td class="r">5.5%</td></tr>
+          <tr class="hl"><td>3D Navier–Stokes, Re=100 / 500</td><td class="r">55</td><td class="r">27</td><td class="r">1.00</td><td class="r">0.6 / 4.8%</td></tr>
+          <tr><td>2D NS from <b>camera frames</b></td><td class="r">10</td><td class="r">4</td><td class="r">1.00</td><td class="r">10%</td></tr>
         </table>
-        <figcaption>K = library size; “true” = number of ground-truth terms; spectral derivatives, clean data.</figcaption>
+        <figcaption>K = library size; “true” = ground-truth terms; spectral derivatives. A <b>100-term</b> library full of plausible distractors gives the same 4 terms for 2D NS at Re = 100 and 500.</figcaption>
       </section>
 
       <section>
@@ -224,60 +225,47 @@
         <p>Discovered (x-component, from a 55-term library):</p>
         <div class="eq" style="font-size:21pt">$$\begin{aligned}\dot\omega_x ={}& 0.0099\,\partial_{xx}\omega_x + 0.0100\,\partial_{yy}\omega_x + 0.0100\,\partial_{zz}\omega_x\\ &-0.999\,u\,\partial_x\omega_x - 0.999\,v\,\partial_y\omega_x - 1.000\,w\,\partial_z\omega_x\\ &+1.000\,\omega_x\partial_x u + 0.999\,\omega_y\partial_y u + 1.000\,\omega_z\partial_z u\end{aligned}$$</div>
         <p>Mean coefficient error: <b>0.2%</b> on stretching, <b>0.3%</b> on advection, <b>2.2%</b> on diffusion.</p>
+        <div class="callout good" style="margin-top:4mm"><b>Debugging Re = 500.</b> It first failed (33 spurious terms). Checking the <i>true</i> equation on the data showed it breaks once energy reaches modes the simulator dealiases away. Regressing only on the resolved Fourier band: <b>27/27 terms, 0 spurious, 0.7% mean error</b>.</div>
+        <figure style="margin-top:4mm">
+          <img src="../results/figures/residual_3d.svg" alt="Residual of the true equation" style="width:72%;margin:0 auto">
+          <figcaption>Residual of the <i>true</i> equation on the data, relative to the diffusion term. Solid: raw data breaks after t ≈ 1.2 (Re = 500). Dashed: resolved band, stays below 6%.</figcaption>
+        </figure>
       </section>
 
-      <section>
-        <h2><span class="num">6</span>No hand-tuned threshold</h2>
-        <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:6mm;align-items:center">
-          <figure><img src="../results/figures/auto_threshold.svg" alt="Automatic threshold"></figure>
-          <p>The sparsity threshold λ must sit below the smallest true coefficient (here ν), which you don't know beforehand. Choosing λ by <b>minimum BIC</b> tracks ν automatically across Re and returns the same equations as hand tuning.</p>
-        </div>
-      </section>
+
     </div>
 
     <!-- ================= column 3 ================= -->
     <div class="col">
       <section>
+        <h2><span class="num">6</span>From camera frames</h2>
+        <p>We “film” the flow like a PIV experiment: 16k tracer particles, 512² px 8-bit frames with sensor noise. Velocity comes from <b>optical flow on the images alone</b>.</p>
+        <figure style="margin-top:3mm">
+          <img src="../results/figures/video_poster.svg" alt="Camera frames to vorticity" style="width:88%;margin:0 auto">
+          <figcaption>Optical flow is 0.4–3% off in velocity, but derivatives amplify this to 18–41% in vorticity. Cutting the spectrum at its noise “knee” (found automatically) plus temporal smoothing brings it to 2–5%.</figcaption>
+        </figure>
+        <p>Result: the <b>exact equation structure in 4 of 6</b> imaging setups (one extra term in the other two). Viscosity within 10%; advection biased low by up to 22%.</p>
+      </section>
+
+      <section>
         <h2><span class="num">7</span>Derivatives matter most</h2>
         <figure>
           <img src="../results/figures/spectral_vs_fd.svg" alt="Spectral vs finite differences">
-          <figcaption>(a) 2D: diffusion coefficients biased 7–8% by finite differences, 0.2% with spectral. (b) 3D: finite-difference error leaks into <b>12 spurious terms</b>; spectral removes all of them.</figcaption>
-        </figure>
-        <div class="callout good" style="margin-top:4mm"><b>Lesson:</b> the regression was never the bottleneck. Wrong terms come from inaccurate derivatives, not from the sparsity algorithm.</div>
-      </section>
-
-      <section>
-        <h2><span class="num">8</span>Noise &amp; reaction–diffusion</h2>
-        <figure>
-          <img src="../results/figures/fhn_noise.svg" alt="FitzHugh-Nagumo noise">
-          <figcaption>FitzHugh–Nagumo breaks at just 1% noise: the Laplacian amplifies it. Gaussian blur distorts the cubic term. A <b>spectral low-pass filter</b> keeps F1 = 1.00 at 1% and 0.86 at 10%.</figcaption>
+          <figcaption>(a) 2D: finite differences bias diffusion by 7–8%, spectral by 0.2%. (b) 3D: FD error leaks into spurious terms; spectral fixes Re = 100, resolved-band regression fixes Re = 500.</figcaption>
         </figure>
       </section>
 
       <section>
-        <h2><span class="num">9</span>What the algorithm wrote down</h2>
-        <p style="font-size:21pt;color:var(--muted)">Raw outputs, rounded. Compare with the textbook equations on the left of each arrow.</p>
-        <table style="margin-top:2mm;font-size:21pt">
-          <tr><th>Burgers, ν = 0.01</th></tr>
-          <tr><td>$u_t = -u u_x + 0.01\,u_{xx}\ \to\ u_t = -1.0007\,u u_x + 0.0101\,u_{xx}$</td></tr>
-          <tr><th style="padding-top:3mm">FitzHugh–Nagumo (activator $u$, inhibitor $v$)</th></tr>
-          <tr><td>$u_t = 0.998\,u - 0.999\,v - 0.998\,u^3 + 1.04\,u_{xx} + 0.96\,u_{yy}$</td></tr>
-          <tr><td>$v_t = 0.100\,u - 0.050\,v + 0.047\,v_{xx} + 0.053\,v_{yy}$</td></tr>
-        </table>
-        <p style="font-size:21pt">True values: $D_u = 1$, $D_v = 0.05$, $\varepsilon = 0.1$, $\varepsilon\gamma = 0.05$. Both equations come out of <i>one shared</i> 14-term library.</p>
-      </section>
-
-      <section>
-        <h2><span class="num">10</span>Limits &amp; next steps</h2>
+        <h2><span class="num">8</span>Limits &amp; next steps</h2>
         <ul>
-          <li><b>Open problem:</b> 3D at Re = 500 on a 64³ grid still fails (F1 ≈ 0.63), with either derivative scheme and with 4th-order time stencils.</li>
-          <li>Reaction–diffusion needs much better denoising than fluids.</li>
-          <li><b>Next:</b> connect Stage 1 (4D Gaussian Splatting from real multi-view video) and test on the ScalarFlow smoke dataset.</li>
+          <li><b>Noise is the weak spot:</b> with random per-pixel noise, all true terms survive but a spurious damping term appears. A weak (integral) formulation is the next fix.</li>
+          <li>Reaction–diffusion breaks at 1% noise without a spectral filter.</li>
+          <li><b>Next:</b> real multi-view video through 4D Gaussian Splatting, and the ScalarFlow smoke dataset.</li>
         </ul>
       </section>
 
       <div class="callout">
-        <b>Takeaway.</b> A simple, interpretable sparse regression with accurate spectral derivatives recovers the exact governing equations of four physical systems, including 3D vortex stretching, and the discovered laws predict beyond the data they were learned from.
+        <b>Takeaway.</b> Simple, interpretable sparse regression with accurate spectral derivatives recovers the exact laws of four physical systems, including 3D vortex stretching, and still finds the right Navier–Stokes structure when velocity comes from camera images.
       </div>
     </div>
 

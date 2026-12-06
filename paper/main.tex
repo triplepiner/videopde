@@ -55,10 +55,11 @@
 \begin{abstract}
 We present \textsc{VideoPDE}, a pipeline that discovers governing partial differential equations from spatiotemporal velocity field data without assuming any prior knowledge of the underlying physics.
 Our method proceeds in four stages: (1)~dynamic scene reconstruction via 4D Gaussian Splatting to extract dense velocity fields from multi-view video, (2)~physics-aware denoising that enforces incompressibility and temporal coherence, (3)~sparse regression (SINDy) on a candidate library of differential operators to identify the active PDE terms and their coefficients, and (4)~spectral forward validation that solves the discovered equation to verify generalization.
-Evaluated on 2D incompressible Navier--Stokes flows at Reynolds numbers $\mathrm{Re} \in \{100, 500, 1000\}$, our system achieves perfect structural recovery ($\mathrm{F1}=1.00$) of the vorticity transport equation across all tested regimes, and is robust to $10\%$ additive noise.
+Evaluated on 2D incompressible Navier--Stokes flows at Reynolds numbers $\mathrm{Re} \in \{100, 500, 1000\}$, our system achieves perfect structural recovery ($\mathrm{F1}=1.00$) of the vorticity transport equation across all tested regimes from clean fields; under additive noise of $1$--$30\%$ it keeps every true term but admits one spurious damping term.
 Forward predictions using the discovered equation extend $50\%$ beyond the training window with relative $L^2$ error below $0.3\%$.
-The same pipeline, unchanged except for the candidate library, recovers the 3D Navier--Stokes vorticity equation \emph{including vortex stretching} (all 27 terms, zero spurious, $0.9\%$ mean coefficient error), the 1D viscous Burgers equation at three viscosities, and the coupled two-species FitzHugh--Nagumo reaction--diffusion system.
-Replacing finite differences with spectral derivatives is the single most effective change: it reduces 2D coefficient error $38\times$ and removes all 12 spurious terms in 3D.
+The same pipeline, unchanged except for the candidate library, recovers the 3D Navier--Stokes vorticity equation \emph{including vortex stretching} at $\mathrm{Re}=100$ and $500$ (all 27 terms, zero spurious, mean coefficient error below $0.7\%$), the 1D viscous Burgers equation at three viscosities, and the coupled two-species FitzHugh--Nagumo reaction--diffusion system.
+Two numerical choices matter most: spectral instead of finite-difference derivatives reduces 2D coefficient error $38\times$, and restricting the regression to the resolved Fourier band fixes 3D discovery at higher Reynolds number.
+Finally, from synthetic particle \emph{camera frames} with optical-flow velocity estimation, the correct 2D equation structure is recovered in 4 of 6 imaging conditions, with advection coefficients biased low by up to $22\%$.
 To our knowledge, this is the first system that treats the governing equation as an \emph{output} rather than an \emph{input}, closing the loop from observed spatiotemporal fields to symbolic physical law.
 \end{abstract}
 
@@ -86,9 +87,10 @@ Our contributions are:
 
 \begin{enumerate}
     \item A \textbf{complete pipeline} from reconstructed spatiotemporal fields to symbolic PDE discovery, combining 4D Gaussian Splatting reconstruction, physics-aware denoising, and sparse regression.
-    \item A \textbf{systematic analysis} of how noise level, spatial resolution, and Reynolds number affect discovery accuracy, revealing that perfect structural recovery is achievable up to $10\%$ noise on a $64^2$ grid.
+    \item A \textbf{systematic analysis} of how noise level, spatial resolution, and Reynolds number affect discovery accuracy, revealing that $64^2$ is the minimum resolution for exact recovery and that pointwise regression needs band-limited denoising even at $1\%$ noise.
     \item \textbf{Rigorous forward validation} demonstrating that the discovered equations generalize to unseen future dynamics, with predictions extending $50\%$ beyond the training window without divergence.
-    \item \textbf{Generality beyond 2D flows}: the same regression machinery discovers four PDE families---1D Burgers, 2D FitzHugh--Nagumo, 2D and 3D Navier--Stokes---including the 3D vortex-stretching term, with an automatic BIC-based sparsity threshold that removes the last hand-tuned hyperparameter.
+    \item \textbf{Generality beyond 2D flows}: the same regression machinery discovers four PDE families---1D Burgers, 2D FitzHugh--Nagumo, 2D and 3D Navier--Stokes---including the 3D vortex-stretching term, and a diagnosis, via the residual of the true equation, of why 3D discovery failed at higher Reynolds number.
+    \item \textbf{Stress tests closer to practice}: a 100-term library with plausible distractor terms, multi-seed noise sweeps, and discovery from velocity estimated by optical flow on rendered particle images.
 \end{enumerate}
 
 % ==================================================================
@@ -334,6 +336,11 @@ Because our domains are periodic, we can instead differentiate exactly (to machi
 This is a drop-in replacement for the FD operator used to build $\bm{\Theta}$ and to compute $\omega = \nabla\times\vect{u}$; on $\sin x\cos y$ at $N=64$ it reduces derivative error from $1.6\times10^{-3}$ to $10^{-13}$.
 Time derivatives remain centred differences, since data is not periodic in time.
 
+\paragraph{Resolved-band regression.}
+Pseudospectral solvers (and any band-limited measurement) only enforce the PDE on the resolved Fourier modes: our generators evaluate nonlinear terms from $2/3$-dealiased fields, so once energy reaches $|k_i| > N/3$ the stored full-spectrum fields no longer satisfy the PDE pointwise.
+We therefore optionally project \emph{both sides} of the regression onto the resolved band, $\mathcal{P}\,\partial_t\omega = \sum_j \xi_j\,\mathcal{P}\,\theta_j(\mathcal{P}\vect{u})$, where $\mathcal{P}$ zeroes modes with $|k_i| > N/3$.
+This uses no knowledge of the equation; it only states which scales are trustworthy.
+
 \paragraph{Automatic threshold selection.}
 The rule $\lambda < \nu/2$ requires knowing $\nu$---i.e.\ part of the answer.
 We instead sweep $\lambda$ over a log-spaced grid in $[10^{-5}, 1]$ and select the model minimizing the Bayesian Information Criterion~\citep{Schwarz1978BIC}, $\mathrm{BIC}(\lambda) = M\ln(\mathrm{SSE}/M) + k\ln M$, with a one-standard-error parsimony rule that picks the sparsest model on the BIC plateau (without it, BIC at $M\sim10^5$ admits sub-noise-floor terms).
@@ -472,20 +479,19 @@ At the maximum prediction horizon---$50\%$ beyond the training data---no blowup 
 \label{sec:ablations}
 
 \paragraph{Noise sensitivity.}
-Figure~\ref{fig:noise} and Table~\ref{tab:noise} present noise sensitivity results at Re${}=100$.
-We add Gaussian noise $\hat{\vect{u}} = \vect{u} + \sigma_{\text{noise}} \cdot \text{std}(\vect{u}) \cdot \bm{\epsilon}$, $\bm{\epsilon} \sim \mathcal{N}(0, \vect{I})$, at levels $\sigma_{\text{noise}} \in \{0, 0.01, 0.05, 0.10, 0.20, 0.50\}$.
-Perfect structure recovery ($\mathrm{F1}=1.00$) is maintained through $10\%$ noise.
-At $20\%$ noise, one spurious term enters the active set (precision drops to $0.8$); at $50\%$, two spurious terms appear.
-Importantly, recall${}=1.0$ at all noise levels through $50\%$: every true physics term is always recovered.
-
-\input{tables/tab_noise}
+We add i.i.d.\ Gaussian noise $\hat{\vect{u}} = \vect{u} + \sigma_{\text{noise}} \cdot \text{std}(\vect{u}) \cdot \bm{\epsilon}$ to the velocity at $\sigma_{\text{noise}} \in \{0, 1, 2, 5, 10, 20, 30\}\%$, over 5 random seeds, and compute \emph{everything}---vorticity, its time derivative and all library columns---from the noisy velocity (Figure~\ref{fig:noise}).
+\emph{Correction:} an earlier version of this ablation recomputed only the velocity factors from noisy data while taking the vorticity from the clean simulation, which overstated robustness (it reported exact structure up to $10\%$ noise).
+Under the corrected protocol, pointwise regression without denoising loses true terms already at $1\%$ noise, with finite differences (F1${}=0.53$) and even more so with spectral derivatives (F1${}=0.09$), which amplify high-wavenumber noise by $|k|^2$.
+Denoising by a spectral cutoff placed automatically where the velocity spectrum meets its white-noise floor, with library and target projected onto the same band (as in resolved-band regression), changes the picture: all four true terms are recovered in all 30 noisy runs from $1\%$ to $30\%$ noise, but every run also selects the same single spurious term, a linear damping $+c\,\omega$ that compensates for an over-estimated viscosity (F1${}=0.89$).
+With the 100-term library the true terms are still always retained, but the number of spurious terms grows with noise (3 at $1\%$, 11 at $2\%$, 48 at $30\%$).
+Noise robustness of pointwise regression is therefore the main open weakness; weak-form regression with spatial integration by parts~\citep{Messenger2021WeakSINDy} is the natural next step.
 
 \begin{figure*}[t]
     \centering
     \begin{subfigure}[t]{0.48\textwidth}
         \centering
-        \includegraphics[width=\textwidth]{figures/noise_sensitivity.pdf}
-        \caption{F1, precision, and recall vs.\ noise level. Structure is perfectly recovered through $10\%$ noise.}
+        \includegraphics[width=\textwidth]{figures/noise_multiseed.pdf}
+        \caption{F1 vs.\ noise level (mean $\pm$ sd over 5 seeds; 3 seeds for 100 terms), for the 10- and 100-term libraries. With the automatic band cutoff, all true terms are kept at every noise level and F1 is limited by spurious terms.}
         \label{fig:noise}
     \end{subfigure}
     \hfill
@@ -495,7 +501,7 @@ Importantly, recall${}=1.0$ at all noise levels through $50\%$: every true physi
         \caption{Ensemble-SINDy inclusion probabilities ($N_{\text{boot}} = 100$). True terms have $p_j = 1.0$; all spurious terms have $p_j = 0.0$.}
         \label{fig:ensemble}
     \end{subfigure}
-    \caption{Noise robustness and ensemble uncertainty quantification (Re${}=100$).}
+    \caption{Noise robustness and ensemble uncertainty quantification on clean data (Re${}=100$).}
     \label{fig:noise_and_ensemble}
 \end{figure*}
 
@@ -506,11 +512,9 @@ The maximum coefficient error drops $77\times$ from $2.86$ at $16^2$ to $0.037$ 
 
 \input{tables/tab_resolution}
 
-\paragraph{Denoising ablation.}
-At moderate noise ($\leq 10\%$), SINDy succeeds without denoising, since the inherent averaging over $\sim$$10^4$ subsampled points provides sufficient noise suppression.
-At $20\%$ noise, Gaussian smoothing ($\sigma = 1.0$) restores $\mathrm{F1} = 1.00$ and improves $R^2$ from $0.82$ to $0.98$.
-The physics-aware U-Net achieves comparable results with sufficient training ($100$ epochs), but requires careful calibration; undertrained models ($30$ epochs) can introduce artifacts that degrade SINDy.
-We expect the denoiser to become critical at noise levels typical of real reconstruction ($15$--$30\%$).
+\paragraph{Learned denoiser.}
+The earlier denoising ablation (Gaussian smoothing vs.\ the physics-aware U-Net) used the same leaky protocol as the original noise ablation and is withdrawn; the U-Net has not yet been re-evaluated under the corrected protocol.
+In the camera-frame experiment (Section~\ref{sec:video}), where velocity errors are spatially correlated rather than white, the automatic spectral cutoff with temporal smoothing is sufficient for exact structure recovery in most settings.
 
 \paragraph{SINDy method comparison.}
 STLSQ and Ensemble-SINDy perform identically at Re${}=100$: both achieve $\mathrm{F1}=1.00$ with the same coefficients ($R^2 = 0.9999$).
@@ -562,8 +566,9 @@ Table~\ref{tab:generality} summarizes the results.
 \begin{table*}[t]
 \centering
 \small
-\caption{Discovery across PDE families (oracle, clean data). $K$: library size; $|\mathcal{S}^\star|$: number of true terms (summed over equations). Coefficient errors are relative, over true terms. Forward error: relative $L^2$ at the end of a held-out window after discovery on the first $80\%$ of snapshots (2D NS: extrapolated to $1.5\times$ the data window). Rows marked FD use finite differences; all others use spectral spatial derivatives.}
+\caption{Discovery across PDE families (oracle, clean data). $K$: library size; $|\mathcal{S}^\star|$: number of true terms (summed over equations). Coefficient errors are relative, over true terms. Forward error: relative $L^2$ at the end of a held-out window after discovery on the first $80\%$ of snapshots (2D NS: extrapolated to $1.5\times$ the data window; 3D: vorticity at $t=2.98$ after discovery on $t\le1.57$, identical to the true equation in the same solver). Rows marked FD use finite differences; ``band'' adds resolved-band projection (Section~\ref{sec:discovery}); all others use spectral spatial derivatives. The last row uses velocity estimated from rendered particle images (Section~\ref{sec:video}).}
 \label{tab:generality}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}llcccccc@{}}
 \toprule
 System & Setting & $K$ & $|\mathcal{S}^\star|$ & F1 & Spurious & Max coeff.\ err. & Forward rel.\ $L^2$ \\
@@ -575,9 +580,14 @@ FitzHugh--Nagumo (2D) & $64^2$, two coupled eqs. & 14 & 9 & 1.00 & 0 & $6.1\%$ &
 Navier--Stokes (2D), FD & Re${}=100$, $128^2$ & 10 & 4 & 1.00 & 0 & $8.0\%$ & $2.8\times10^{-3}$ \\
 Navier--Stokes (2D), spectral & Re${}=100$, $128^2$ & 10 & 4 & 1.00 & 0 & $0.21\%$ & -- \\
 Navier--Stokes (3D), FD & Re${}=100$, $64^3$ & 55 & 27 & 0.78 & 12 & $401\%$ & -- \\
-\textbf{Navier--Stokes (3D), spectral} & Re${}=100$, $64^3$ & 55 & 27 & \textbf{1.00} & \textbf{0} & $5.5\%$ (mean $0.9\%$) & -- \\
+Navier--Stokes (3D), spectral & Re${}=100$, $64^3$, $t\le2$ & 55 & 27 & 1.00 & 0 & $5.5\%$ (mean $0.9\%$) & -- \\
+Navier--Stokes (3D), spectral & Re${}=500$, $64^3$, $t\le2$ & 55 & 27 & 0.63 & 33 & $584\%$ & -- \\
+\textbf{Navier--Stokes (3D), band} & Re${}=100$, $64^3$, $t\le2$ & 55 & 27 & \textbf{1.00} & \textbf{0} & $0.6\%$ (mean $0.13\%$) & $1.5\times10^{-2}$ \\
+\textbf{Navier--Stokes (3D), band} & Re${}=500$, $64^3$, $t\le2$ & 55 & 27 & \textbf{1.00} & \textbf{0} & $4.8\%$ (mean $0.67\%$) & $2.1\times10^{-1}$ \\
+\midrule
+2D NS from camera frames & Re${}=100$, $512^2$ px, 16k particles & 10 & 4 & 1.00 & 0 & $10.0\%$ & -- \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{table*}
 
 \paragraph{3D Navier--Stokes and vortex stretching.}
@@ -593,6 +603,32 @@ and analogously for $\omega_y,\omega_z$.
 Mean relative error is $0.2\%$ on the stretching coefficients, $0.3\%$ on advection and $2.2\%$ on diffusion.
 With finite differences the advection and stretching terms are still found (errors $1.6\%$ and $0.9\%$), but truncation error in the 18 second-derivative columns leaks into 12 spurious cross-diffusion terms such as $\partial_{xy}\omega_y$ and the diffusion error rises to $83\%$ (Figure~\ref{fig:spectral}b).
 The failure mode is therefore entirely in derivative estimation, not in the regression.
+
+\paragraph{Higher Reynolds number in 3D.}
+At $\mathrm{Re}=500$ the same setup initially failed (F1${}=0.63$, 33 spurious terms) with either derivative scheme and with a fourth-order time stencil.
+Evaluating the residual of the \emph{true} equation on the stored data (Figure~\ref{fig:residual}) located the problem: the data satisfies the PDE to within a few percent of the diffusion term until $t\approx1.2$, after which the residual exceeds the entire diffusion signal by up to $9\times$; after projection onto the resolved band it stays below $6\%$ of the diffusion term over the whole window $t\in[0,3]$.
+The cause is the dealiasing mismatch described in Section~\ref{sec:discovery}, not temporal resolution (2nd- and 4th-order time derivatives agree to $0.5\%$) nor spatial resolution (the spectrum is $10^{-6}$ below its peak at $k=N/3$).
+With resolved-band regression, discovery over the full window $t\in[0,2]$ gives F1${}=1.00$ with no spurious terms at both Reynolds numbers, and mean coefficient errors of $0.13\%$ (Re${}=100$) and $0.67\%$ (Re${}=500$).
+\paragraph{3D forward validation.}
+We discover the 3D equation on $t\le1.57$ (32 snapshots) and integrate the \emph{discovered} right-hand side---all 27 active terms with their discovered coefficients---with a pseudospectral vorticity solver (Biot--Savart velocity recovery, $2/3$ dealiasing, RK4) up to $t=2.98$, a horizon of $1.4$ time units beyond the training data (Figure~\ref{fig:forward3d}).
+At Re${}=100$ the vorticity error at the end is $1.46\%$, versus $1.45\%$ when the \emph{true} equation is integrated by the same solver and $55\%$ for persistence; at Re${}=500$ both the discovered and the true equation reach $21\%$ (persistence $68\%$).
+The discovered and true equations are indistinguishable in prediction; the remaining error is the mismatch between our vorticity-form solver and the velocity--pressure solver that generated the data, which grows at higher Re as more energy reaches the dealiased band.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/forward_3d.pdf}
+    \caption{3D forward prediction from $t=1.57$ with the discovered equation (orange), the true equation in the same solver (dashed), and persistence (dotted). The first two curves overlap.}
+    \label{fig:forward3d}
+\end{figure}
+
+The 55-term library also contains four exact linear dependencies from $\nabla\cdot\bomega=0$ (e.g.\ $\partial_{xx}\omega_x + \partial_{xy}\omega_y + \partial_{xz}\omega_z \equiv 0$); STLSQ nevertheless returns the canonical Laplacian form once the data is consistent.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/residual_3d.pdf}
+    \caption{Residual of the true 3D vorticity equation on the stored data, relative to the diffusion term. Solid: full-spectrum fields; dashed: after projection onto the resolved band $|k_i|\le N/3$. The dotted line marks a residual as large as the entire diffusion signal.}
+    \label{fig:residual}
+\end{figure}
 
 \begin{figure*}[t]
     \centering
@@ -635,6 +671,46 @@ A sharp spectral low-pass filter ($|\vect{k}|\le 4$) exploits the fact that diff
     \label{fig:fhn}
 \end{figure}
 
+\subsection{From Camera Frames to Equations}
+\label{sec:video}
+
+All results so far use the solver's velocity.
+To test the discovery stage on velocity \emph{measured from images}, we film the Re${}=100$ flow synthetically, as in a particle-image-velocimetry experiment: passive tracer particles (4k--64k) are advected by the true flow and rendered at each snapshot as $512^2$-pixel, 8-bit frames with Gaussian particle images, random brightness and additive sensor noise (0--10\% of full scale).
+Velocity is then estimated \emph{from the frames alone} with dense DIS optical flow, averaging forward and backward displacements for second-order accuracy in time, and resampled to a $128^2$ grid.
+The true velocity is used only to move the particles and to score the estimate.
+
+Optical flow recovers velocity to $0.4$--$3.4\%$ relative $L^2$ error, but differentiation amplifies its high-wavenumber noise: vorticity errors are $18$--$41\%$ (Figure~\ref{fig:video}c) and discovery without denoising always fails (F1${}\le0.57$; advection coefficients collapse to $\approx-0.2$).
+The estimated vorticity spectrum has a clear knee where the physical spectrum meets a flat noise floor (Figure~\ref{fig:video}e).
+Cutting at this automatically detected knee and applying a Savitzky--Golay filter in time reduces vorticity error to $1.8$--$5.5\%$.
+With this fixed pipeline, the exact structure (F1${}=1.00$) is recovered in 4 of 6 image configurations, and F1${}=0.89$ (one spurious term) in the other two (sparsest seeding; 5\% sensor noise).
+Viscosity is recovered within $10\%$, but advection coefficients are biased low ($-0.78$ to $-0.96$), because the spectral cutoff also removes some true small-scale gradient signal.
+A control that samples the true velocity at the same 150 frames gives F1${}=1.00$ with $0.2\%$ error, so the gap is due entirely to velocity estimation.
+Farneb\"ack optical flow is too inaccurate ($3\%$ velocity error with broadband noise and no spectral knee) and fails in every configuration.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/video_frames.pdf}
+    \caption{Discovery from synthetic camera frames (16k particles, 2\% sensor noise). (a) Crop of a rendered frame. (b) True vorticity. (c) Vorticity from DIS optical flow. (d) After the automatic spectral cutoff and temporal Savitzky--Golay filtering. (e) Vorticity spectra: the estimate follows the truth up to a knee, then flattens into a noise floor; the cutoff is placed at the knee without ground truth.}
+    \label{fig:video}
+\end{figure*}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/video_sweep.pdf}
+    \caption{Maximum coefficient error from camera frames vs.\ (a) particle seeding density and (b) sensor noise. Filled markers: exact structure recovered (F1${}=1$).}
+    \label{fig:video_sweep}
+\end{figure}
+
+\subsection{Stress Tests}
+\label{sec:stress}
+
+\paragraph{A 100-term library.}
+A 10-term library that already contains the answer is an easy test.
+We therefore build a 100-term 2D library from all products of $\{1, u, v, \omega, u^2, uv, v^2, u\omega, v\omega, \omega^2\}$ with $\{1, \omega_x, \omega_y, \omega_{xx}, \omega_{xy}, \omega_{yy}$, and all third derivatives$\}$, including many physically plausible distractors such as $\omega\,\omega_x$, $u^2\omega_{xx}$ and $u\,\omega_{xxx}$.
+At Re${}=100$ and $500$ the same four terms are selected as with the small library, with identical coefficients (max error $0.20\%$ and $0.27\%$, spectral).
+At Re${}=1000$ the large library admits 7 small spurious terms ($|\xi_j|\le0.007$) with spectral derivatives; resolved-band regression reduces this to one ($u v$, $\xi=-0.0017$), with the true terms within $0.43\%$.
+
+\paragraph{Noise.} The multi-seed noise sweep with both libraries is reported in Section~\ref{sec:ablations} (Figure~\ref{fig:noise}).
 % ==================================================================
 %  6. DISCUSSION AND FUTURE WORK
 % ==================================================================
@@ -646,7 +722,8 @@ The experiments use oracle velocity fields, not actual video reconstruction.
 This isolates the equation discovery methodology but does not yet demonstrate the full vision-to-equation pipeline.
 The physics-aware denoiser requires careful training calibration and can degrade SINDy if undertrained.
 PINN-based forward validation was explored but proved less reliable than spectral methods for multi-mode flows.
-In 3D, discovery fails at $\mathrm{Re}=500$ on a $64^3$ grid (F1${}\approx0.63$) with either derivative scheme and with a fourth-order time stencil, even though the data is spectrally well resolved; the cause is still open.
+The BIC threshold rule works with the 10-term library but not with the 100-term one: with $10^5$ clean samples, every small spurious term lowers the residual enough to pay its complexity penalty, so BIC selects $\lambda\approx10^{-5}$ and 16--55 terms. The physical rule $\lambda=\nu/2$ remains necessary there.
+From camera frames, structure is recovered but advection coefficients are biased low by up to $22\%$, and the result depends on seeding density and sensor noise.
 Reaction--diffusion is far more noise-sensitive than Navier--Stokes ($1\%$ noise already breaks it without denoising), because the large diffusivity $D_u = 1$ makes the Laplacian columns dominate the noise budget.
 
 \paragraph{Real-world data.}
@@ -666,8 +743,8 @@ Section~\ref{sec:generality} shows the regression stage is PDE-agnostic; wave an
 \label{sec:conclusion}
 
 We have presented \textsc{VideoPDE}, a pipeline from spatiotemporal velocity fields to symbolic PDE discovery.
-By combining 4D Gaussian Splatting reconstruction, physics-aware denoising, SINDy sparse regression, and spectral forward validation, our system discovers the 2D incompressible Navier--Stokes vorticity equation with perfect structural accuracy ($\mathrm{F1}=1.00$) across Reynolds numbers $100$--$1000$, robust to $10\%$ noise, and with forward predictions that generalize $50\%$ beyond the training window at below $0.3\%$ relative $L^2$ error.
-The same machinery recovers the 3D vorticity equation with vortex stretching, the Burgers equation, and the FitzHugh--Nagumo system, and spectral differentiation emerges as the key ingredient for accurate coefficients.
+By combining 4D Gaussian Splatting reconstruction, physics-aware denoising, SINDy sparse regression, and spectral forward validation, our system discovers the 2D incompressible Navier--Stokes vorticity equation with perfect structural accuracy ($\mathrm{F1}=1.00$) across Reynolds numbers $100$--$1000$ from clean fields, and with forward predictions that generalize $50\%$ beyond the training window at below $0.3\%$ relative $L^2$ error.
+The same machinery recovers the 3D vorticity equation with vortex stretching, the Burgers equation, and the FitzHugh--Nagumo system, survives a 100-term library, and recovers the correct structure from optical flow on synthetic camera frames; spectral differentiation and resolved-band regression emerge as the key ingredients for accurate coefficients.
 This work opens a path toward automated scientific discovery from visual observation---recovering not just dynamics but the symbolic laws governing them, without prior physics assumptions.
 
 % ==================================================================

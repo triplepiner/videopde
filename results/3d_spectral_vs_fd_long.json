@@ -1,0 +1,27 @@
+[
+  {
+    "Re": 100.0,
+    "deriv": "spectral",
+    "time_order": 2,
+    "threshold": 0.005,
+    "f1": 0.8999999999999999,
+    "precision": 0.8484848484848486,
+    "recall": 0.9629629629629629,
+    "n_active": 31,
+    "n_spurious": 5,
+    "n_gt": 27,
+    "max_coeff_error": 0.2687181076751784,
+    "mean_coeff_error": 0.05970047203274375,
+    "class_mean_error": {
+      "diffusion": 0.10915158053621482,
+      "advection": 0.04114665422948148,
+      "stretching": 0.03429774894403173
+    },
+    "r_squared": 0.9666160387653732,
+    "equation": "domega_x/dt = +0.0095*d2omega_x/dx2 +0.0091*d2omega_x/dy2 +0.0097*d2omega_x/dz2 -0.9820*u*domega_x/dx -0.9805*v*domega_x/dy -0.9926*w*domega_x/dz +0.9796*omega_x*du/dx +0.9906*omega_y*du/dy +0.9972*omega_z*du/dz | domega_y/dt = -0.0058*omega_y -0.0053*omega_x*omega_z +0.0093*d2omega_y/dx2 +0.0088*d2omega_y/dy2 +0.0097*d2omega_y/dz2 -0.9762*u*domega_y/dx -0.9943*v*domega_y/dy -0.9949*w*domega_y/dz +0.9972*omega_x*dv/dx +0.9922*omega_y*dv/dy +0.9981*omega_z*dv/dz | domega_z/dt = -0.0249*omega_z -0.0091*omega_x*omega_y +0.0077*d2omega_z/dx2 +0.0073*d2omega_z/dy2 -0.0056*u*domega_x/dx -0.8763*u*domega_z/dx -0.8860*v*domega_z/dy -0.9468*w*domega_z/dz +0.9146*omega_x*dw/dx +0.9288*omega_y*dw/dy +0.8929*omega_z*dw/dz",
+    "n_library": 55,
+    "seconds": 49.19439721107483,
+    "n_time": 70,
+    "t_end": 3.484848484848485
+  }
+]

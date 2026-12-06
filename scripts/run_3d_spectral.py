@@ -40,16 +40,36 @@ def _fourth_order_target(vel, ops, dt):
     return d.reshape(-1, 3)  # rows ordered (x, y, z, t)
 
 
+def _band_project(f, N):
+    """Zero all Fourier modes outside the resolved 2/3 band, per time slice."""
+    k = np.fft.fftfreq(N, 1.0 / N)
+    m1 = np.abs(k) <= N // 3
+    mask = m1[:, None, None] & m1[None, :, None] & m1[None, None, :]
+    F = np.fft.fftn(f, axes=(0, 1, 2))
+    F *= mask.reshape(mask.shape + (1,) * (f.ndim - 3))
+    return np.fft.ifftn(F, axes=(0, 1, 2)).real
+
+
 def discover_3d(vel, data, deriv, threshold, n_sub, seed=42, time_order=2):
+    """deriv: 'fd', 'spectral', or 'band' (spectral + both sides of the
+    regression projected onto the resolved band |k_i| <= N/3)."""
     Re = float(data["Re"])
     N = vel.shape[0]
     dx = float(data["domain_size"]) / N
     dt = float(data["time"][1] - data["time"][0])
     spacings = (dx, dx, dx)
-    ops = SpectralDerivatives(*spacings) if deriv == "spectral" else FiniteDifferenceOperators(*spacings)
+    ops = FiniteDifferenceOperators(*spacings) if deriv == "fd" else SpectralDerivatives(*spacings)
+    if deriv == "band":
+        vel = np.stack([_band_project(vel[..., c], N) for c in range(3)], -1)
 
     lib = CandidateLibrary(poly_degree=2, deriv_order=2, include_advection=True, spatial_dim=3)
     theta, target, feat = lib.build_vorticity({"velocity": vel, "dt": dt}, spacings, ops)
+    if deriv == "band":
+        T_in = vel.shape[3] - 2
+        theta = theta.reshape(N, N, N, T_in, -1)
+        for j in range(theta.shape[-1]):
+            theta[..., j] = _band_project(theta[..., j], N)
+        theta = theta.reshape(-1, theta.shape[-1])
     if time_order == 4:
         # library rows cover t=1..T-2; keep t=2..T-3 and swap in the 4th-order target
         T_in = vel.shape[3] - 2
@@ -102,7 +122,7 @@ def main() -> None:
     p.add_argument("--re", nargs="+", type=int, default=[100, 500])
     p.add_argument("--n-time", type=int, default=40)
     p.add_argument("--n-sub", type=int, default=100_000)
-    p.add_argument("--configs", nargs="+", default=["fd:2", "spectral:2", "spectral:4"],
+    p.add_argument("--configs", nargs="+", default=["fd:2", "spectral:2", "band:2"],
                    help="deriv:time_order pairs")
     p.add_argument("--output", default="results/3d_spectral_vs_fd.json")
     args = p.parse_args()
@@ -118,6 +138,8 @@ def main() -> None:
             t0 = time.time()
             r = discover_3d(vel, data, deriv, threshold, args.n_sub, time_order=int(order))
             r["seconds"] = time.time() - t0
+            r["n_time"] = args.n_time
+            r["t_end"] = float(data["time"][args.n_time - 1])
             results.append(r)
             print(f"Re={Re} {deriv:8s} t{order} F1={r['f1']:.3f} P={r['precision']:.2f} "
                   f"R={r['recall']:.2f} spurious={r['n_spurious']} "

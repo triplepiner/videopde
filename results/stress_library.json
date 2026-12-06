@@ -1,0 +1,213 @@
+[
+  {
+    "Re": 100,
+    "deriv": "fd",
+    "K": 10,
+    "f1": 1.0,
+    "n_active": 4,
+    "n_spurious": 0,
+    "n_missed": 0,
+    "max_err": 0.07953981685354643,
+    "spurious": [],
+    "equation": "domega/dt = +0.0107*d2omega/dx2 +0.0108*d2omega/dy2 -1.0053*u*domega/dx -1.0055*v*domega/dy",
+    "seconds": 0.2248542308807373
+  },
+  {
+    "Re": 100,
+    "deriv": "fd",
+    "K": 100,
+    "f1": 1.0,
+    "n_active": 4,
+    "n_spurious": 0,
+    "n_missed": 0,
+    "max_err": 0.07953981685354643,
+    "spurious": [],
+    "equation": "domega/dt = +0.0107*d2omega/dx2 +0.0108*d2omega/dy2 -1.0053*u*domega/dx -1.0055*v*domega/dy",
+    "seconds": 0.3747429847717285
+  },
+  {
+    "Re": 100,
+    "deriv": "spectral",
+    "K": 10,
+    "f1": 1.0,
+    "n_active": 4,
+    "n_spurious": 0,
+    "n_missed": 0,
+    "max_err": 0.0019832201480470338,
+    "spurious": [],
+    "equation": "domega/dt = +0.0100*d2omega/dx2 +0.0100*d2omega/dy2 -0.9985*u*domega/dx -0.9983*v*domega/dy",
+    "seconds": 0.6414840221405029
+  },
+  {
+    "Re": 100,
+    "deriv": "spectral",
+    "K": 100,
+    "f1": 1.0,
+    "n_active": 4,
+    "n_spurious": 0,
+    "n_missed": 0,
+    "max_err": 0.0019832201480470338,
+    "spurious": [],
+    "equation": "domega/dt = +0.0100*d2omega/dx2 +0.0100*d2omega/dy2 -0.9985*u*domega/dx -0.9983*v*domega/dy",
+    "seconds": 0.7043168544769287
+  },
+  {
+    "Re": 100,
+    "deriv": "band",
+    "K": 100,
+    "f1": 1.0,
+    "n_active": 4,
+    "n_spurious": 0,
+    "n_missed": 0,
+    "max_err": 0.001983420369711976,
+    "spurious": [],
+    "equation": "domega/dt = +0.0100*d2omega/dx2 +0.0100*d2omega/dy2 -0.9985*u*domega/dx -0.9983*v*domega/dy",
+    "seconds": 7.02923321723938
+  },
+  {
+    "Re": 500,
+    "deriv": "fd",
+    "K": 10,
+    "f1": 1.0,
+    "n_active": 4,
+    "n_spurious": 0,
+    "n_missed": 0,
+    "max_err": 0.10154681242138222,
+    "spurious": [],
+    "equation": "domega/dt = +0.0022*d2omega/dx2 +0.0022*d2omega/dy2 -1.0019*u*domega/dx -1.0022*v*domega/dy",
+    "seconds": 2.0146210193634033
+  },
+  {
+    "Re": 500,
+    "deriv": "fd",
+    "K": 100,
+    "f1": 1.0,
+    "n_active": 4,
+    "n_spurious": 0,
+    "n_missed": 0,
+    "max_err": 0.10154681242138222,
+    "spurious": [],
+    "equation": "domega/dt = +0.0022*d2omega/dx2 +0.0022*d2omega/dy2 -1.0019*u*domega/dx -1.0022*v*domega/dy",
+    "seconds": 1.7724270820617676
+  },
+  {
+    "Re": 500,
+    "deriv": "spectral",
+    "K": 10,
+    "f1": 1.0,
+    "n_active": 4,
+    "n_spurious": 0,
+    "n_missed": 0,
+    "max_err": 0.002702609004615877,
+    "spurious": [],
+    "equation": "domega/dt = +0.0020*d2omega/dx2 +0.0020*d2omega/dy2 -0.9977*u*domega/dx -0.9974*v*domega/dy",
+    "seconds": 8.562133312225342
+  },
+  {
+    "Re": 500,
+    "deriv": "spectral",
+    "K": 100,
+    "f1": 1.0,
+    "n_active": 4,
+    "n_spurious": 0,
+    "n_missed": 0,
+    "max_err": 0.002702609004615877,
+    "spurious": [],
+    "equation": "domega/dt = +0.0020*d2omega/dx2 +0.0020*d2omega/dy2 -0.9977*u*domega/dx -0.9974*v*domega/dy",
+    "seconds": 7.82390284538269
+  },
+  {
+    "Re": 500,
+    "deriv": "band",
+    "K": 100,
+    "f1": 1.0,
+    "n_active": 4,
+    "n_spurious": 0,
+    "n_missed": 0,
+    "max_err": 0.0025985093621212485,
+    "spurious": [],
+    "equation": "domega/dt = +0.0020*d2omega/dx2 +0.0020*d2omega/dy2 -0.9977*u*domega/dx -0.9974*v*domega/dy",
+    "seconds": 13.894773960113525
+  },
+  {
+    "Re": 1000,
+    "deriv": "fd",
+    "K": 10,
+    "f1": 0.888888888888889,
+    "n_active": 5,
+    "n_spurious": 1,
+    "n_missed": 0,
+    "max_err": 0.1988340650530137,
+    "spurious": [
+      "omega"
+    ],
+    "equation": "domega/dt = +0.0007*omega +0.0012*d2omega/dx2 +0.0012*d2omega/dy2 -1.0033*u*domega/dx -1.0037*v*domega/dy",
+    "seconds": 2.916003942489624
+  },
+  {
+    "Re": 1000,
+    "deriv": "fd",
+    "K": 100,
+    "f1": 0.7272727272727273,
+    "n_active": 7,
+    "n_spurious": 3,
+    "n_missed": 0,
+    "max_err": 0.24375594578863535,
+    "spurious": [
+      "u*v",
+      "u^2*d2omega/dx2",
+      "v^2*d2omega/dy2"
+    ],
+    "equation": "domega/dt = +0.0012*d2omega/dx2 +0.0012*d2omega/dy2 -1.0023*u*domega/dx -1.0033*v*domega/dy -0.0009*u^2*d2omega/dx2 +0.0024*u*v -0.0011*v^2*d2omega/dy2",
+    "seconds": 3.8562240600585938
+  },
+  {
+    "Re": 1000,
+    "deriv": "spectral",
+    "K": 10,
+    "f1": 1.0,
+    "n_active": 4,
+    "n_spurious": 0,
+    "n_missed": 0,
+    "max_err": 0.025325359458925712,
+    "spurious": [],
+    "equation": "domega/dt = +0.0010*d2omega/dx2 +0.0010*d2omega/dy2 -0.9912*u*domega/dx -0.9888*v*domega/dy",
+    "seconds": 7.469659805297852
+  },
+  {
+    "Re": 1000,
+    "deriv": "spectral",
+    "K": 100,
+    "f1": 0.5333333333333333,
+    "n_active": 11,
+    "n_spurious": 7,
+    "n_missed": 0,
+    "max_err": 0.012344004741927317,
+    "spurious": [
+      "u*omega*domega/dx",
+      "u*v",
+      "u*v*d2omega/dxdy",
+      "u^2",
+      "u^2*d2omega/dx2",
+      "v*omega*domega/dy",
+      "v^2*d2omega/dy2"
+    ],
+    "equation": "domega/dt = +0.0010*d2omega/dx2 +0.0010*d2omega/dy2 -0.9909*u*domega/dx -0.9877*v*domega/dy -0.0005*u^2 -0.0012*u^2*d2omega/dx2 -0.0070*u*v -0.0024*u*v*d2omega/dxdy -0.0011*v^2*d2omega/dy2 +0.0005*u*omega*domega/dx +0.0012*v*omega*domega/dy",
+    "seconds": 8.894864797592163
+  },
+  {
+    "Re": 1000,
+    "deriv": "band",
+    "K": 100,
+    "f1": 0.888888888888889,
+    "n_active": 5,
+    "n_spurious": 1,
+    "n_missed": 0,
+    "max_err": 0.004335081360627546,
+    "spurious": [
+      "u*v"
+    ],
+    "equation": "domega/dt = +0.0010*d2omega/dx2 +0.0010*d2omega/dy2 -0.9965*u*domega/dx -0.9957*v*domega/dy -0.0017*u*v",
+    "seconds": 14.318500757217407
+  }
+]
