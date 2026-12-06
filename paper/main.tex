@@ -38,7 +38,7 @@
   Abu Dhabi, UAE\\
   \texttt{makar.ulesov@mbzuai.ac.ae}
   \and
-  Dr.~J.~Alejandro Amador Herrera\\
+  J.~Alejandro Amador Herrera\\
   Mohamed bin Zayed University of Artificial Intelligence (MBZUAI)\\
   Abu Dhabi, UAE\\
   \texttt{Jorge.Herrera@mbzuai.ac.ae}
@@ -173,7 +173,7 @@ where $\bm{\Theta} \in \R^{M \times K}$ has $M$ spatiotemporal sample points as 
 \begin{figure*}[t]
     \centering
     \includegraphics[width=\textwidth]{figures/pipeline_diagram.pdf}
-    \caption{\textsc{VideoPDE} pipeline overview. Multi-view video is reconstructed via 4D Gaussian Splatting to produce dense velocity fields. Physics-aware denoising enforces incompressibility and temporal coherence. SINDy sparse regression on a candidate library of differential operators discovers the governing PDE. Spectral forward validation confirms generalization beyond the training window.}
+    \caption{\textsc{VideoPDE} pipeline overview. Multi-view video is reconstructed via 4D Gaussian Splatting to produce dense velocity fields. Physics-aware denoising enforces incompressibility and temporal coherence. SINDy sparse regression discovers the governing PDE. The final stage performs \emph{spectral forward validation} (not PINN-based; see Section~\ref{sec:forward_validation}) to confirm generalization beyond the training window.}
     \label{fig:pipeline}
 \end{figure*}
 
@@ -323,6 +323,7 @@ The algorithm alternates between ridge regression on the current active set and 
 
 We use hyperparameters $\lambda = 0.005$, $\alpha = 10^{-6}$, and $N_{\max} = 50$.
 The threshold $\lambda$ must satisfy $\lambda < \min_j |\xi_j^{\star}|$ to avoid eliminating true physics terms; for Re~$= 100$, the smallest true coefficient is $\nu = 0.01$, so $\lambda = 0.005$ provides a factor-of-two safety margin.
+For higher Reynolds numbers, we reduce $\lambda$ proportionally: $\lambda = 0.001$ for $\mathrm{Re} = 500$ and $\lambda = 0.0005$ for $\mathrm{Re} = 1000$, maintaining the safety margin $\lambda < \nu/2$.
 To manage memory on large grids, we randomly subsample $M_{\text{sub}} = 10{,}000$ spatiotemporal points from the full $M \sim 10^6$ point dataset.
 
 \paragraph{Weak-SINDy.}
@@ -358,12 +359,13 @@ which produces non-trivial advection patterns from the first timestep, breaking 
 Discovering the correct equation structure is necessary but not sufficient---the discovered PDE must produce accurate predictions on \emph{unseen} data.
 We employ a pseudospectral forward solver that advances the discovered equation from the last training timestep using FFT-based spatial derivatives, classical RK4 time integration, and Orszag's $2/3$-rule dealiasing~\citep{Pope2000Turbulent}---the same numerical method used to generate the ground-truth data.
 
-The right-hand side of the discovered equation takes the form:
+The forward solver evaluates the discovered RHS in a split fashion: nonlinear advection is computed in physical space with $2/3$-dealiasing, while linear diffusion is applied directly in Fourier space.
+Concretely, the time evolution of each Fourier mode is:
 \begin{equation}
 \label{eq:discovered_rhs}
-    \pd{\hat{\omega}(\vect{k})}{t} = -\widehat{\mathcal{N}(\omega)}(\vect{k}) + \sum_{j \in \mathcal{S}} \xi_j \,\widehat{\theta_j(\omega, \vect{u})}(\vect{k}),
+    \pd{\hat{\omega}(\vect{k})}{t} = -\widehat{(\vect{u}\cdot\nabla\omega)}_{2/3}(\vect{k}) - \hat{\nu}\,|\vect{k}|^2\,\hat{\omega}(\vect{k}),
 \end{equation}
-where the advection is computed in physical space with dealiasing and the diffusion terms are applied directly in Fourier space as $\xi_j \cdot |\vect{k}|^2 \hat{\omega}$.
+where $\widehat{(\cdot)}_{2/3}$ denotes the dealiased Fourier transform (modes with $|k_i| > N/3$ zeroed before the nonlinear product) and $\hat{\nu}$ is the discovered viscosity coefficient.
 
 The validation protocol enforces strict temporal separation:
 \begin{enumerate}
@@ -513,11 +515,11 @@ Ensemble-SINDy additionally provides unambiguous identification: the four true t
     \hfill
     \begin{subfigure}[t]{0.48\textwidth}
         \centering
-        \includegraphics[width=\textwidth]{figures/reynolds_degradation.pdf}
-        \caption{F1 and $R^2$ versus Reynolds number at default resolution ($128^2$ for Re${}=100$, $256^2$ otherwise).}
+        \includegraphics[width=\textwidth]{figures/coeff_error_vs_re.pdf}
+        \caption{Maximum coefficient relative error vs.\ Reynolds number. Error increases from $3.7\%$ to $8.4\%$ as $\nu$ shrinks, remaining below $9\%$ throughout.}
         \label{fig:reynolds}
     \end{subfigure}
-    \caption{Velocity field visualization and Reynolds number scaling.}
+    \caption{Velocity field visualization and coefficient accuracy vs.\ Reynolds number.}
     \label{fig:vel_and_re}
 \end{figure*}
 

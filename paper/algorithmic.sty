@@ -1,0 +1,17 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{algorithmic}[2009/08/24 v0.1 algorithmic environment]
+
+\newenvironment{algorithmic}[1][]{\begin{list}{}{\setlength\leftmargin{2em}\setlength\itemsep{0pt}\setlength\parsep{0pt}}\raggedright}{\end{list}}
+\newcommand{\REQUIRE}{\item[\textbf{Require:}]}
+\newcommand{\ENSURE}{\item[\textbf{Ensure:}]}
+\newcommand{\STATE}{\item}
+\newcommand{\IF}[1]{\item \textbf{if} #1 \textbf{then}}
+\newcommand{\ELSIF}[1]{\item \textbf{else if} #1 \textbf{then}}
+\newcommand{\ELSE}{\item \textbf{else}}
+\newcommand{\ENDIF}{\item \textbf{end if}}
+\newcommand{\FOR}[1]{\item \textbf{for} #1 \textbf{do}}
+\newcommand{\ENDFOR}{\item \textbf{end for}}
+\newcommand{\WHILE}[1]{\item \textbf{while} #1 \textbf{do}}
+\newcommand{\ENDWHILE}{\item \textbf{end while}}
+\newcommand{\RETURN}{\item \textbf{return} }
+\newcommand{\COMMENT}[1]{\hfill $\triangleright$ \textit{#1}}

@@ -1,0 +1,90 @@
+[
+  {
+    "Re": 100.0,
+    "deriv": "fd",
+    "threshold": 0.005,
+    "f1": 0.7833333333333332,
+    "precision": 0.6848484848484849,
+    "recall": 0.9259259259259259,
+    "n_active": 37,
+    "n_spurious": 12,
+    "n_gt": 27,
+    "max_coeff_error": 4.007419964545019,
+    "mean_coeff_error": 0.242068387539088,
+    "class_mean_error": {
+      "diffusion": 0.8325925148230693,
+      "advection": 0.015678605688860432,
+      "stretching": 0.009161625946219066
+    },
+    "r_squared": 0.9993492501607553,
+    "equation": "domega_x/dt = +0.0079*omega_x +0.0122*d2omega_x/dy2 +0.0114*d2omega_x/dz2 -0.0112*d2omega_y/dxdy -0.0118*d2omega_z/dxdz -1.0068*u*domega_x/dx -1.0104*v*domega_x/dy -1.0178*w*domega_x/dz +0.9940*omega_x*du/dx +0.9951*omega_y*du/dy +0.9959*omega_z*du/dz | domega_y/dt = +0.0086*omega_y -0.0081*d2omega_x/dxdy +0.0136*d2omega_y/dx2 +0.0115*d2omega_y/dz2 -0.0087*d2omega_z/dydz -1.0156*u*domega_y/dx -1.0105*v*domega_y/dy -1.0163*w*domega_y/dz +0.9998*omega_x*dv/dx +0.9953*omega_y*dv/dy +1.0008*omega_z*dv/dz | domega_z/dt = +0.0098*omega_z +0.0055*d2omega_x/dxdy -0.0394*d2omega_x/dxdz +0.0055*d2omega_y/dy2 -0.0374*d2omega_y/dydz +0.0153*d2omega_z/dx2 +0.0143*d2omega_z/dy2 +0.0055*d2omega_z/dydz -0.0301*d2omega_z/dz2 -1.0157*u*domega_z/dx -1.0153*v*domega_z/dy -1.0326*w*domega_z/dz +1.0326*omega_x*dw/dx +1.0216*omega_y*dw/dy +1.0076*omega_z*dw/dz",
+    "n_library": 55,
+    "seconds": 13.648478984832764
+  },
+  {
+    "Re": 100.0,
+    "deriv": "spectral",
+    "threshold": 0.005,
+    "f1": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "n_active": 27,
+    "n_spurious": 0,
+    "n_gt": 27,
+    "max_coeff_error": 0.05481316565336906,
+    "mean_coeff_error": 0.008864333651548175,
+    "class_mean_error": {
+      "diffusion": 0.02173665319579845,
+      "advection": 0.0028122206747213355,
+      "stretching": 0.0020441270841247386
+    },
+    "r_squared": 0.9985749793423193,
+    "equation": "domega_x/dt = +0.0099*d2omega_x/dx2 +0.0100*d2omega_x/dy2 +0.0100*d2omega_x/dz2 -0.9989*u*domega_x/dx -0.9994*v*domega_x/dy -0.9997*w*domega_x/dz +0.9995*omega_x*du/dx +0.9991*omega_y*du/dy +0.9998*omega_z*du/dz | domega_y/dt = +0.0097*d2omega_y/dx2 +0.0104*d2omega_y/dy2 +0.0100*d2omega_y/dz2 -0.9967*u*domega_y/dx -0.9978*v*domega_y/dy -1.0006*w*domega_y/dz +0.9994*omega_x*dv/dx +0.9973*omega_y*dv/dy +1.0001*omega_z*dv/dz | domega_z/dt = +0.0096*d2omega_z/dx2 +0.0099*d2omega_z/dy2 +0.0105*d2omega_z/dz2 -0.9946*u*domega_z/dx -0.9947*v*domega_z/dy -0.9934*w*domega_z/dz +0.9948*omega_x*dw/dx +0.9960*omega_y*dw/dy +0.9959*omega_z*dw/dz",
+    "n_library": 55,
+    "seconds": 23.040851354599
+  },
+  {
+    "Re": 500.0,
+    "deriv": "fd",
+    "threshold": 0.001,
+    "f1": 0.6440404040404041,
+    "precision": 0.4791666666666667,
+    "recall": 1.0,
+    "n_active": 58,
+    "n_spurious": 31,
+    "n_gt": 27,
+    "max_coeff_error": 11.960730306341437,
+    "mean_coeff_error": 1.1296625271548306,
+    "class_mean_error": {
+      "diffusion": 3.3599512917384575,
+      "advection": 0.016084639306720955,
+      "stretching": 0.012951650419313602
+    },
+    "r_squared": 0.9950246606153135,
+    "equation": "domega_x/dt = +0.0084*omega_x -0.0120*omega_y*omega_z -0.0100*d2omega_x/dx2 -0.0028*d2omega_x/dxdy +0.0043*d2omega_x/dy2 +0.0031*d2omega_x/dz2 -0.0143*d2omega_y/dxdy -0.0028*d2omega_y/dy2 -0.0145*d2omega_z/dxdz -0.0028*d2omega_z/dydz -1.0067*u*domega_x/dx -1.0150*v*domega_x/dy -1.0228*w*domega_x/dz +0.9924*omega_x*du/dx +0.9821*omega_y*du/dy +1.0012*omega_z*du/dz | domega_y/dt = +0.0064*omega_y +0.0016*omega_x*omega_z +0.0012*omega_y*omega_z -0.0078*d2omega_x/dxdy -0.0010*d2omega_x/dxdz +0.0050*d2omega_y/dx2 -0.0072*d2omega_y/dy2 -0.0013*d2omega_y/dydz +0.0032*d2omega_y/dz2 -0.0072*d2omega_z/dydz -0.0011*d2omega_z/dz2 -1.0159*u*domega_y/dx -1.0112*v*domega_y/dy -1.0264*w*domega_y/dz +0.0025*omega_y*du/dy +1.0031*omega_x*dv/dx +0.9892*omega_y*dv/dy +1.0037*omega_z*dv/dz | domega_z/dt = +0.0031*omega_z -0.0072*omega_x*omega_y +0.0011*omega_x*omega_z +0.0037*omega_y*omega_z +0.0152*d2omega_x/dxdy -0.0213*d2omega_x/dxdz +0.0148*d2omega_y/dy2 -0.0189*d2omega_y/dydz +0.0063*d2omega_z/dx2 +0.0056*d2omega_z/dy2 +0.0150*d2omega_z/dydz -0.0219*d2omega_z/dz2 -0.0012*u*domega_x/dx -0.0010*v*domega_y/dy -1.0100*u*domega_z/dx -1.0106*v*domega_z/dy -1.0261*w*domega_z/dz +0.0044*omega_y*du/dy -0.0021*omega_z*du/dz -0.0046*omega_x*dv/dx -0.0025*omega_z*dv/dz +1.0234*omega_x*dw/dx +1.0333*omega_y*dw/dy +0.9846*omega_z*dw/dz",
+    "n_library": 55,
+    "seconds": 13.770756006240845
+  },
+  {
+    "Re": 500.0,
+    "deriv": "spectral",
+    "threshold": 0.001,
+    "f1": 0.6275314723590586,
+    "precision": 0.48333333333333334,
+    "recall": 0.9629629629629629,
+    "n_active": 59,
+    "n_spurious": 33,
+    "n_gt": 27,
+    "max_coeff_error": 5.840116973205414,
+    "mean_coeff_error": 0.8597876605803738,
+    "class_mean_error": {
+      "diffusion": 2.6110570695813697,
+      "advection": 0.07972327733278493,
+      "stretching": 0.08316812471596603
+    },
+    "r_squared": 0.9510049927727263,
+    "equation": "domega_x/dt = -0.0032*omega_x +0.0011*omega_x*omega_z -0.0101*omega_y*omega_z +0.0015*d2omega_x/dy2 +0.0018*d2omega_x/dz2 -0.9847*u*domega_x/dx -0.9925*v*domega_x/dy -0.9917*w*domega_x/dz +0.9972*omega_x*du/dx +0.9749*omega_y*du/dy +1.0017*omega_z*du/dz -0.0017*omega_x*dv/dx | domega_y/dt = -0.0457*omega_y -0.0251*omega_x*omega_z +0.0032*omega_y*omega_z +0.0053*d2omega_x/dxdy -0.0018*d2omega_y/dx2 -0.0084*d2omega_y/dy2 -0.0011*d2omega_y/dz2 +0.0031*d2omega_z/dydz +0.0025*v*domega_x/dy -0.8474*u*domega_y/dx -0.9927*v*domega_y/dy -0.9500*w*domega_y/dz -0.0015*v*domega_z/dy +0.0014*w*domega_z/dz +0.0043*omega_y*du/dy +0.9262*omega_x*dv/dx +1.0115*omega_y*dv/dy +0.9470*omega_z*dv/dz +0.0017*omega_x*dw/dx +0.0012*omega_z*dw/dz | domega_z/dt = +0.0035*omega_x -0.0420*omega_z -0.0823*omega_x*omega_y +0.0036*omega_x*omega_z +0.0015*omega_y*omega_z +0.0014*d2omega_x/dx2 +0.0080*d2omega_x/dxdz -0.0025*d2omega_z/dx2 -0.0055*d2omega_z/dy2 -0.0097*d2omega_z/dz2 -0.0030*u*domega_x/dx -0.0059*v*domega_x/dy -0.0033*w*domega_x/dz +0.0020*u*domega_y/dx -0.0050*v*domega_y/dy +0.0023*w*domega_y/dz -0.7857*u*domega_z/dx -0.8207*v*domega_z/dy -0.9172*w*domega_z/dz -0.0067*omega_x*du/dx +0.0062*omega_y*du/dy -0.0096*omega_x*dv/dx +0.0027*omega_y*dv/dy -0.0066*omega_z*dv/dz +0.7361*omega_x*dw/dx +1.1489*omega_y*dw/dy +0.8322*omega_z*dw/dz",
+    "n_library": 55,
+    "seconds": 19.79060196876526
+  }
+]
